@@ -80,7 +80,7 @@ async fn a_yes_is_not_asked_for_twice_when_a_session_knows_the_work() {
     r.phone("1", json!({"type":"text","text":"cập nhật task"})).await;
     assert_eq!(r.task().status, "asking");
     let sid = crate::sessions::new_id();
-    r.app.db().save_session(&sid, "", &r.tmp.path().to_string_lossy(), "việc cũ").unwrap();
+    r.app.db().save_session(&sid, "", &r.tmp.path().join("root/demo").to_string_lossy(), "việc cũ").unwrap();
     r.app.db().set_meta("session:1", &sid).unwrap();
     r.tap("a", "approve", r.task().rev).await;
     let plan = r.app.db().owner_did(1, "duyệt plan").unwrap().pop().unwrap();
@@ -94,7 +94,7 @@ async fn work_for_a_busy_session_waits_for_its_turn() {
     let r = answering(|_| json!({"plan":"chuyển task"})).await;
     r.phone("1", json!({"type":"text","text":"chuyển task"})).await;
     let sid = crate::sessions::new_id();
-    r.app.db().save_session(&sid, "", &r.tmp.path().to_string_lossy(), "việc cũ").unwrap();
+    r.app.db().save_session(&sid, "", &r.tmp.path().join("root/demo").to_string_lossy(), "việc cũ").unwrap();
     r.app.db().set_meta("session:1", &sid).unwrap();
     r.app.sessions.occupy(&sid);
     let (app, rev) = (r.app.clone(), r.task().rev);

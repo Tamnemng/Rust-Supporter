@@ -1,0 +1,22 @@
+/* What is new (news.js): the pill in the rail, the banner, the notes */
+.npill{display:grid;justify-items:center;gap:3px;width:62px;padding:5px 2px;border-radius:8px;background:var(--accent);color:var(--on);font-size:10.5px;font-weight:700;line-height:1.15;text-align:center;flex:none}
+.npill:hover{filter:brightness(1.08)}
+.ndot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.panel .nav .npill{width:40px;font-size:9px;padding:4px 1px}
+.nban{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:8px 14px;background:var(--card);color:var(--ink);border-bottom:1px solid var(--line);border-left:3px solid var(--accent)}
+.nban .nwords{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.nban .btn{min-height:32px;padding:5px 12px}
+.nban .nshut{width:32px;height:32px}.nban .nshut:hover{background:var(--bg)}
+dialog.news{width:min(560px,calc(100vw - 32px))}
+.nwrap{display:grid;gap:14px}
+.nlist{display:grid;gap:18px;max-height:min(60dvh,520px);overflow:auto;padding-right:4px}
+.nver{display:grid;gap:6px;min-width:0}
+.nver+.nver{border-top:1px solid var(--line);padding-top:14px}
+.nhead{font-size:16px}
+.nbody{display:grid;gap:6px;overflow-wrap:anywhere}
+.nbody h3{font-size:15px;margin:6px 0 0}.nbody h4,.nbody h5{font-size:14px;margin:4px 0 0;color:var(--soft)}
+.nbody ul,.nbody ol{margin:0;padding-left:22px;display:grid;gap:3px}
+.nbody p{margin:0}
+.nbody code{font:.92em var(--mono);background:var(--code);border-radius:4px;padding:1px 4px}
+.nbody pre{white-space:pre-wrap}
+@media (max-width:999px){.npill{width:auto;padding:5px 8px;grid-auto-flow:column;align-items:center}}

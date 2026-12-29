@@ -15,31 +15,51 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .dir{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
 .mid{min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin-bottom:18px}@keyframes s{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+.big{display:grid;gap:14px;margin-top:26px}.big button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:20px 22px;text-align:left;font-size:17px;border-radius:12px}
+.big button span{font-weight:400;font-size:14px;color:var(--soft)}.big button:hover{border-color:var(--accent)}
 [hidden]{display:none!important}
 </style></head><body><main>
-<section id="wait" class="mid"><div class="spin"></div><h1>Đang mở trợ lý</h1><p>Thường mất vài giây.</p></section>
-<section id="stuck" class="mid" hidden><h1>Trợ lý chưa chạy được</h1><p>RSP sẽ tự thử lại sau một phút. Nhật ký ghi rõ lý do.</p><button id="log">Xem nhật ký</button></section>
+<section id="wait" class="mid"><div class="spin"></div><h1>Đang mở RSP</h1><p>Thường mất vài giây.</p></section>
+<section id="stuck" class="mid" hidden><h1>RSP chưa chạy được</h1><p>RSP sẽ tự thử lại sau một phút. Nhật ký ghi rõ lý do.</p><button id="log">Xem nhật ký</button></section>
+<section id="far" class="mid" hidden><div class="spin"></div><h1>Đang tìm máy kia</h1><p>Máy kia cần bật và mở RSP. RSP tự thử lại.</p><button id="leave">Thôi nối máy kia</button></section>
+<section id="pick" hidden>
+<h1>Chào bạn</h1><p>Bạn muốn dùng RSP thế nào?</p>
+<div class="big"><button id="here">Dùng RSP trên máy này<span>Trả lời vài câu là dùng được.</span></button>
+<button id="there">Điều khiển RSP ở máy khác<span>Máy kia đã cài RSP và đang chạy.</span></button></div>
+</section>
+<section id="join" hidden>
+<h1>Điều khiển RSP ở máy khác</h1><p>Mở RSP ở máy kia, bấm chuột phải icon cạnh đồng hồ, chọn "Lấy mã cho máy khác". Mã được chép sẵn, bạn dán vào đây.</p>
+<label for="code">Mã của máy kia</label><input id="code" autocomplete="off" spellcheck="false">
+<div class="end"><button class="go" id="link">Nối</button><button id="back">Quay lại</button><span class="bad" id="bad2" role="alert"></span></div>
+</section>
 <section id="ask" hidden>
 <h1>Chào bạn</h1><p>Trả lời vài câu là dùng được. Sau này đổi lại lúc nào cũng được.</p>
 <label for="owner">Tên bạn</label><input id="owner" autocomplete="off">
 <label for="names">Tên bạn trên Slack <small>(nhiều tên thì cách nhau bằng dấu phẩy)</small></label><input id="names" autocomplete="off">
 <label for="job">Công việc <small>(ví dụ: kế toán, bán hàng, lập trình viên)</small></label><input id="job" autocomplete="off">
-<label>Thư mục trợ lý được đọc <small>(không bắt buộc)</small></label><div id="dirs"></div><button id="add">Thêm thư mục</button>
+<label>Thư mục code của bạn <small>(không bắt buộc)</small></label><div id="dirs"></div><button id="add">Thêm thư mục</button>
 <div class="two"><div><label for="brief">Tóm tắt buổi sáng</label><input id="brief" type="time" value="07:30"></div><div><label for="digest">Tóm tắt cuối ngày</label><input id="digest" type="time" value="17:30"></div></div>
-<h2>Máy này cần có</h2><div id="facts"><p>Đang xem…</p></div>
-<div class="end"><button class="go" id="save">Bắt đầu dùng</button><span class="bad" id="bad" role="alert"></span></div>
+<h2>Thêm cho máy này</h2><p>Không bắt buộc, làm sau cũng được.</p><div id="facts"><p>Đang xem…</p></div>
+<div class="end"><button class="go" id="save">Bắt đầu dùng</button><button id="back2">Quay lại</button><span class="bad" id="bad" role="alert"></span></div>
 </section></main>
 <script>
 const $=(i)=>document.getElementById(i),dirs=[];
-const NEED=[['claude','Claude Code','Bộ não của trợ lý. Bắt buộc.','Cài'],['signed_in','Đăng nhập Claude','Dùng tài khoản Claude của chính bạn. Bắt buộc.','Đăng nhập','signin'],['toasts','Quyền đọc thông báo','Để thấy tin mới khi chưa nối Slack.','Mở cài đặt'],['git','Git','Chỉ cần khi nhờ sửa code.','Cài'],['cloudflared','cloudflared','Chỉ cần khi muốn xem từ điện thoại hoặc máy khác.','Cài']];
+const NEED=[['claude','Claude Code','Để mở trợ lý. Chưa có thì RSP chạy như Slack thường.','Cài'],['signed_in','Đăng nhập Claude','Dùng tài khoản Claude của chính bạn, chỉ cần khi muốn có trợ lý.','Đăng nhập','signin'],['toasts','Quyền đọc thông báo','Để thấy tin mới khi chưa nối Slack.','Mở cài đặt'],['git','Git','Chỉ cần khi nhờ sửa code.','Cài'],['cloudflared','cloudflared','Chỉ cần khi muốn xem từ điện thoại hoặc máy khác.','Cài']];
 const el=(t,p,...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 function folders(){$('dirs').replaceChildren(...dirs.map((d,i)=>el('div',{className:'dir'},el('span',{},d),el('button',{onclick:()=>{dirs.splice(i,1);folders()}},'Bỏ'))))}
 let last='';
 function facts(f){const s=JSON.stringify(f);if(s===last)return;last=s;$('facts').replaceChildren(...NEED.filter(([k])=>k!=='signed_in'||f.claude).map(([k,name,why,word,get])=>el('div',{className:'row'},el('div',{},el('b',{},name),el('p',{},why)),f[k]?el('span',{className:'ok'},'✓ Có rồi'):el('button',{onclick:()=>RSP.ask('get',{which:get||k})},word))))}
-RSP.mode=(m)=>{for(const i of['wait','stuck','ask'])$(i).hidden=i!==m;if(m==='ask')$('owner').focus()};
+// The shell says 'ask' while nothing is set up; which of the questions shows is the owner's choice.
+let mode='wait',choice='pick';
+function show(){const m=mode==='ask'?choice:mode;for(const i of['wait','stuck','far','pick','join','ask'])$(i).hidden=i!==m;if(m==='ask')$('owner').focus();if(m==='join')$('code').focus()}
+RSP.mode=(m)=>{mode=m;show()};
+const pick=(c)=>{choice=c;show()};
 RSP.folder=(d)=>{if(!dirs.includes(d))dirs.push(d);folders()};
-RSP.said=(x)=>{try{const v=JSON.parse(x);if(v.facts){facts(v.facts);return}}catch{}$('bad').textContent=x;$('save').disabled=false};
-$('add').onclick=()=>RSP.ask('folder');$('log').onclick=()=>RSP.ask('log');
+RSP.said=(x)=>{try{const v=JSON.parse(x);if(v.facts){facts(v.facts);return}if(typeof v.join==='string'){$('bad2').textContent=v.join;$('link').disabled=false;return}}catch{}$('bad').textContent=x;$('save').disabled=false};
+$('add').onclick=()=>RSP.ask('folder');$('log').onclick=()=>RSP.ask('log');$('leave').onclick=()=>RSP.ask('leave');
+$('here').onclick=()=>pick('ask');$('there').onclick=()=>pick('join');$('back').onclick=$('back2').onclick=()=>pick('pick');
+$('link').onclick=()=>{const c=$('code').value.trim();$('bad2').textContent='';if(!c){$('bad2').textContent='Bạn chưa dán mã.';$('code').focus();return}$('link').disabled=true;RSP.ask('join',{code:c})};
+$('code').onkeydown=(e)=>{if(e.key==='Enter')$('link').click()};
 $('save').onclick=()=>{$('bad').textContent='';if(!$('owner').value.trim()){$('bad').textContent='Bạn chưa ghi tên.';$('owner').focus();return}$('save').disabled=true;RSP.ask('save',{answers:{owner:$('owner').value,names:$('names').value,job:$('job').value,roots:dirs,brief:$('brief').value,digest:$('digest').value}})};
 RSP.ask('setup');
 </script></body></html>

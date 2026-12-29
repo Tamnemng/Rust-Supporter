@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Trợ lý RSP</title>
+<style>
+:root{color-scheme:light dark;--bg:#faf9f5;--ink:#23211e;--ring:#ddd8cc;--dot:#e53e3e;--idle:1}
+@media(prefers-color-scheme:dark){:root{--bg:#2a2925;--ink:#ece9e1;--ring:#3b3833}}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
+#b{position:absolute;inset:6px;margin:0;padding:0;border:1px solid var(--ring);border-radius:50%;background:var(--face,var(--bg));color:var(--ink);display:grid;place-items:center;font:26px/1 "Segoe UI Emoji","Segoe UI",sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);animation:breathe 4s ease-in-out infinite;opacity:var(--idle);transition:opacity .2s}
+#b:hover,#b:focus-visible{opacity:1}
+#b:focus-visible{outline:2px solid #a34727;outline-offset:1px}
+#b.wait,#b.still{animation:none}
+#b.square{border-radius:28%}
+#b.none{background:none;border-color:transparent;box-shadow:none}
+#f{display:grid;place-items:center;width:100%;height:100%}
+#b img{width:62%;height:62%;object-fit:cover;border-radius:50%;pointer-events:none}
+#b.square img{border-radius:22%}
+#b.none img{width:86%;height:86%;border-radius:0}
+#n{position:absolute;top:2px;right:2px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:var(--dot);color:#fff;font:700 12px/20px "Segoe UI",sans-serif;text-align:center;pointer-events:none}
+@keyframes breathe{50%{transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){#b{animation:none}}
+[hidden]{display:none!important}
+</style></head><body>
+<button id="b" type="button" aria-label="Mở trợ lý RSP"><span id="f" aria-hidden="true">🤖</span></button><span id="n" hidden></span>
+<script>
+const b=document.getElementById('b'),n=document.getElementById('n'),f=document.getElementById('f'),say=(w)=>window.ipc.postMessage(w);
+let at=null,name='trợ lý RSP',badge=true,last='';
+b.addEventListener('pointerdown',(e)=>{if(e.button===0)at=[e.screenX,e.screenY]});
+b.addEventListener('pointermove',(e)=>{if(at&&Math.hypot(e.screenX-at[0],e.screenY-at[1])>4){at=null;say('drag')}});
+b.addEventListener('pointerup',()=>{if(at){at=null;say('open')}});
+b.addEventListener('pointercancel',()=>{at=null});
+b.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();say('open')}});
+addEventListener('contextmenu',(e)=>e.preventDefault());
+window.count=(c)=>{last=c||'';n.textContent=last;n.hidden=!last||!badge;b.classList.toggle('wait',!!last);b.setAttribute('aria-label',last?'Mở '+name+', '+last+' việc chờ bạn':'Mở '+name)};
+// The look chosen on the page, already checked by bubble.rs: a picture as a data: address or an emoji, shape, colour, how clear when idle.
+window.look=(v)=>{
+  if(!v||typeof v!=='object')return;
+  f.replaceChildren();
+  if(v.img){const i=document.createElement('img');i.alt='';i.src=v.img;f.append(i)}else f.textContent=v.emoji||'🤖';
+  f.style.fontSize=Math.round((v.size||52)*.5)+'px';
+  b.classList.toggle('square',v.shape==='square');b.classList.toggle('none',v.shape==='none');b.classList.toggle('still',v.move===false);
+  if(v.color)document.documentElement.style.setProperty('--face',v.color);else document.documentElement.style.removeProperty('--face');
+  document.documentElement.style.setProperty('--idle',String(v.idle||1));
+  name=v.name||'trợ lý RSP';badge=v.badge!==false;window.count(last);
+};
+window.look(window.__look||null);
+window.count(window.__count||'');
+</script>
+</body></html>

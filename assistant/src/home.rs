@@ -1,6 +1,7 @@
 //! The assistant's own relay on this computer. The phone reaches it through a Cloudflare quick tunnel, which only opens
 //! connections outwards and shows Cloudflare nothing but ciphertext. ntfy.sh is left for two things: telling the phone
-//! the tunnel's address, which is a new one after every start, and the messages that matter while the tunnel is down.
+//! and the owner's other computers the tunnel's address, which is a new one after every start, and the messages that
+//! matter while the tunnel is down.
 use crate::{
     flow::App,
     log::{brief, note},
@@ -312,6 +313,7 @@ impl App {
         // Asked for too early, the name counts as missing for minutes.
         tokio::time::sleep(Duration::from_secs(5)).await;
         let (mut bad, mut told, mut wait, mut tried) = (0, false, 30, 0);
+        let mut others = crate::remote::Others::default();
         let out = loop {
             if let Some(end) = child.try_wait()? {
                 break Err(anyhow!("cloudflared tắt với mã {}", end.code().unwrap_or(-1)));
@@ -331,6 +333,7 @@ impl App {
                     // Refused for the day, it will not work half a minute later.
                     (tried, wait) = (seconds(), if told { 30 } else { (wait * 2).min(600) });
                 }
+                self.keep_others(&mut others, &url).await;
             } else {
                 bad += 1;
                 if bad == 3 && self.host.url.lock().unwrap().take().is_some() {

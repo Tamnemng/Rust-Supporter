@@ -1,0 +1,61 @@
+/* History, the timeline of a file and blame. Colours from the variables of code.css. */
+.hist .hhead{padding:0 8px 6px;display:grid;gap:4px;flex:none}
+.hhead .line{display:flex}
+.hhead input,.hhead select{width:100%}
+.hhead .hint{padding:0 2px}
+.hmode{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 0 0 4px;font-weight:600;min-width:0}
+.hmode .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* rows of the list; the graph sits at their left */
+.hist .vr{padding-left:4px;gap:6px}
+.hist .vr .nm{flex:1 1 auto}
+.hist .who{color:var(--soft);font-size:12px;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30%;min-width:0}
+.hist .when{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hist .info code,.bcard code{font:12px var(--mono);color:var(--soft)}
+.hist .info .ib{width:20px;height:20px;font-size:13px}
+.hist .info .msg{flex:1}
+.hist .note{padding-left:12px}
+.hist .file .indent{width:14px;flex:none}
+.hist .file .nm{flex:0 1 auto}
+.hist .file .dir{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.plus{color:var(--good)}
+.minus{color:var(--alert)}
+@container (max-width:240px){.hist .who,.hist .when{display:none}}
+.hist .vl{container-type:inline-size}
+
+svg.gr{flex:none;overflow:hidden}
+svg.gr .ln{fill:none;stroke-width:1.6}
+svg.gr .nd{stroke-width:1.6}
+svg.gr .nd.merge{fill:var(--card)}
+svg.gr .nd.head{stroke-width:2.2;fill:var(--card)}
+.ln0{stroke:var(--lane0)}.ln1{stroke:var(--lane1)}.ln2{stroke:var(--lane2)}.ln3{stroke:var(--lane3)}.ln4{stroke:var(--lane4)}.ln5{stroke:var(--lane5)}
+.nd0{fill:var(--lane0);stroke:var(--lane0)}.nd1{fill:var(--lane1);stroke:var(--lane1)}.nd2{fill:var(--lane2);stroke:var(--lane2)}
+.nd3{fill:var(--lane3);stroke:var(--lane3)}.nd4{fill:var(--lane4);stroke:var(--lane4)}.nd5{fill:var(--lane5);stroke:var(--lane5)}
+
+/* names of branches and tags beside a commit */
+.ref{flex:none;font-size:11px;line-height:16px;padding:0 5px;border-radius:8px;border:1px solid var(--line);color:var(--soft);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ref.branch{color:var(--link);border-color:color-mix(in srgb,var(--link) 45%,transparent)}
+.ref.remote{color:var(--soft)}
+.ref.tag{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.ref.on,.ref.head{font-weight:700}
+
+/* the timeline under the explorer */
+.timeline{flex:none;border-top:1px solid var(--line)}
+.timeline summary{display:flex;gap:8px;align-items:center;height:26px;padding:0 12px;cursor:pointer;font:700 11px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.04em;color:var(--soft);list-style:none}
+.timeline summary::-webkit-details-marker{display:none}
+.timeline summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .1s}
+.timeline[open] summary::before{transform:rotate(45deg)}
+.timeline .tlname{text-transform:none;letter-spacing:0;font-weight:400}
+.tlbody{max-height:min(38vh,320px);overflow:auto;padding-bottom:6px}
+.tlrow{display:flex;gap:8px;align-items:center;width:100%;height:22px;padding:0 12px 0 16px;min-width:0}
+.tlrow:hover{background:var(--hover)}
+.tlrow .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tlrow .tag{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--soft)}
+.tldot{width:7px;height:7px;border-radius:4px;border:1.5px solid var(--soft);flex:none}
+
+/* blame: words at the end of the line, and the card */
+.blame-after{color:var(--soft)!important;opacity:.75;font-style:italic;pointer-events:auto}
+.bcard{position:fixed;z-index:25;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:6px;width:min(380px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.2)}
+.bcard .bh{display:flex;gap:8px;align-items:baseline}
+.bcard .bm{white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:auto}
+.bcard .btn{min-height:24px;padding:2px 8px;font-size:12px}

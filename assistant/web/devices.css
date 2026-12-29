@@ -1,0 +1,27 @@
+/* devices.js: other computers and the phone, in the settings */
+.dev{display:grid;gap:14px;min-width:0}
+.dev p{margin:0}
+.dsteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;counter-reset:dstep}
+.dsteps li{display:grid;justify-items:center;gap:6px;text-align:center;font-size:13px;color:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 8px;counter-increment:dstep}
+.dsteps li::before{content:counter(dstep);font:700 12px var(--mono);color:var(--accent)}
+.ddraw{width:64px;height:36px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;color:var(--ink)}
+.dpicks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.dpick{display:grid;gap:3px;text-align:left;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--card)}
+.dpick:hover:not(:disabled){background:var(--hover)}
+.dpick[aria-checked=true]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.dpick:disabled{opacity:.55}
+.dpick small{color:var(--soft);font-size:13px}
+.dsect{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.dsect h4{font-size:15px;margin:0}
+.dqrbox{display:grid;justify-items:start;gap:6px}
+.dqr{width:min(232px,100%);height:auto;border-radius:6px}
+.dqb{fill:var(--frame-cur-ink)}
+.dqf{fill:var(--frame-2)}
+.dcoderow{flex-wrap:nowrap}
+.dcode{flex:1;min-width:0;font:13px var(--mono);border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);padding:8px 10px}
+.dwarn{border-left:3px solid var(--alert);padding:6px 10px;background:var(--card);border-radius:6px;font-size:13px}
+.dlist{margin:0;padding-left:18px;display:grid;gap:2px}
+.dsws .flip{padding:10px 0}
+.dsws .flip:disabled{opacity:.6}
+.dhide{position:fixed;left:-9999px;top:0;opacity:0}
+@media (max-width:640px){.dsteps,.dpicks{grid-template-columns:minmax(0,1fr)}.dsteps li{grid-template-columns:auto 64px 1fr;justify-items:start;text-align:left;align-items:center}}

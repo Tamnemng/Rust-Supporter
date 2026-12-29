@@ -1,0 +1,72 @@
+/* The look chosen in "Giao diện" (look.js). Colours come as variables set on :root. */
+/* An own colour for the side bar: only inside it the frame's words change */
+:root[data-side] .bar{--frame:var(--side);--frame-ink:var(--side-ink);--frame-soft:var(--side-soft);--frame-hover:var(--side-hover);background:var(--side)}
+/* A light frame: the white veils of slack.css become dark ones */
+:root[data-frame-light] .rail hr{border-top-color:rgba(0,0,0,.14)}
+:root[data-frame-light] .ri[aria-current=true] .ic{background:rgba(0,0,0,.1)}
+:root[data-frame-light] .ri.sm .ic{background:rgba(0,0,0,.07)}
+:root[data-frame-light] .sbox{background:rgba(0,0,0,.07)}
+:root[data-frame-light]:not([data-side]) .bar .find,:root[data-side-light] .bar .find{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.16)}
+@media (max-width:999px){:root[data-frame-light] .rail{border-top-color:rgba(0,0,0,.12)}}
+
+/* Size of the text */
+:root[data-text] body{font-size:var(--text)}
+:root[data-text] :is(.mb,.msg .txt,.item b,.ch,.card,.ta,.box textarea){font-size:var(--text)}
+
+/* The picture behind the conversation, under a veil of the ground colour */
+:root[data-pic] .talkground{background-image:var(--talkpic);background-size:cover;background-position:center;background-repeat:no-repeat}
+/* One even veil over the whole picture (look.js) keeps the words readable: no ground of their own, or the gaps between would show */
+/* The message under the mouse is only a little lighter, so the picture stays in one piece */
+:root[data-pic] .talkground .msg:not(.named,.saved):is(:hover,:focus-within,:focus){background:color-mix(in srgb,var(--ink) 7%,transparent)}
+:root[data-pic] .talkground .day span{background:var(--bg);border-radius:10px;padding:1px 10px}
+
+/* The settings: a large window, the parts at the left */
+dialog:has(>form>.prefs){width:min(940px,calc(100vw - 32px));height:min(720px,calc(100dvh - 32px));max-height:none;padding:0;overflow:hidden}
+dialog:has(>form>.prefs)>form{height:100%;grid-template-rows:auto minmax(0,1fr) auto;gap:0}
+dialog:has(>form>.prefs) h2{font-size:22px;padding:18px 24px;border-bottom:1px solid var(--line)}
+dialog:has(>form>.prefs)>form>.row{justify-content:flex-end;padding:12px 24px;border-top:1px solid var(--line);margin:0}
+dialog:has(>form>.prefs)>form>.row>[value=no]{display:none}
+.prefs{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:0;font-size:15px}
+.pnav{display:grid;align-content:start;gap:2px;padding:14px 12px;border-right:1px solid var(--line);overflow:auto}
+.pnav button{text-align:left;padding:9px 12px;border-radius:6px;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.pnav button:hover{background:var(--card)}
+.pnav button[aria-selected=true]{background:var(--frame-cur,#4a52b5);color:var(--frame-cur-ink,#fff)}
+.ppages{min-height:0;display:grid}
+.ppage{overflow:auto;min-height:0;padding:20px 24px 28px}
+.ppage:not([hidden]){display:grid;align-content:start;gap:16px}
+.ppage .look{gap:26px}
+.ppage .pickrepo legend{font-size:16px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.ppage .lpicks{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.ppage .lpick{font-size:14px}
+.ppage .lpv{width:134px;height:84px;grid-template-columns:16px 38px 1fr;grid-template-rows:10px 1fr}
+@media (max-width:700px){.prefs{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.pnav{display:flex;border-right:0;border-bottom:1px solid var(--line);padding:8px 12px}.pnav button{white-space:nowrap}}
+
+.railset{display:grid;gap:26px}.railset .tick{display:flex;align-items:center;gap:10px}.railset .lrow{max-width:460px;padding:2px 0}
+.rmove{display:flex;gap:6px}.rmove .btn{padding:4px 11px;min-height:0}.rmove .btn:disabled{opacity:.35}
+
+/* The settings section */
+.look{display:grid;gap:16px}
+.look fieldset{gap:8px}
+.lmodes{display:flex;flex-wrap:wrap;gap:4px 18px}.lmodes .tick{margin:4px 0}
+.lpicks{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.lpick{position:relative;display:grid;gap:5px;justify-items:center;padding:6px;border:2px solid transparent;border-radius:10px;cursor:pointer;font-size:13px}
+.lpick input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.lpick:hover{background:var(--card)}
+.lpick:has(input:checked){border-color:var(--accent)}
+.lpick:has(input:focus-visible){outline:2px solid var(--link,var(--accent));outline-offset:2px}
+.lpv{display:grid;grid-template-columns:12px 26px 1fr;grid-template-rows:7px 1fr;width:92px;height:58px;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.lpv i{display:block}
+.lpv-top{grid-column:1/-1;background:var(--pt)}
+.lpv-rail{background:var(--pf)}
+.lpv-side{background:var(--pf);display:grid;align-content:start;gap:4px;padding:5px 3px}
+.lpv-side b{display:block;height:4px;border-radius:2px;background:var(--pi);opacity:.55}
+.lpv-side b.lpv-cur{background:var(--pc);opacity:1;height:6px}
+.lpv-body{display:grid;align-content:start;gap:5px;padding:7px 6px}
+.lpv-body b{display:block;height:4px;border-radius:2px;background:var(--soft);opacity:.6}.lpv-body b+b{width:60%}
+.lowns{display:grid;gap:6px}
+.lrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lname{display:flex;align-items:center;gap:10px;cursor:pointer}
+.look input.lcol{width:56px;height:34px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+.lslide input[type=range]{width:100%;accent-color:var(--accent);padding:0;border:0}
+.lslide output{font-variant-numeric:tabular-nums}
+.look-note:not(:empty){background:var(--card);border-radius:8px;padding:8px 12px}

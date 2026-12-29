@@ -1,0 +1,64 @@
+/* Skills (skills.js): the list in Trí nhớ, teaching, bringing along, the folders of "Thêm repo" */
+.skbar{display:flex;flex-wrap:wrap;gap:4px 16px;padding:0 18px 6px}
+.skbar .link{padding:4px 0;font-size:13px}
+.skmeta{color:var(--soft);font-size:13px;padding:0 18px 6px;overflow-wrap:anywhere}
+.card .skmeta,.sk .skmeta{padding:0}
+.skwarn{color:var(--alert);font-size:13px;padding:0 18px 8px;overflow-wrap:anywhere}
+.sk .skwarn,.card .skwarn{padding:0}
+.skwarn ul{margin:4px 0 0;padding-left:20px}
+.skbin{display:block;padding:10px 18px;font-size:13px}
+.skitem b{font-weight:400}
+.sk h2{font-size:16px}
+.skdrop{display:grid;place-items:center;text-align:center;min-height:120px;padding:18px;border:1px dashed var(--line);border-radius:10px;color:var(--soft);cursor:pointer}
+.skdrop:hover,.skdrop.on{border-color:var(--accent);color:var(--ink);background:var(--code)}
+.skdrop.small{min-height:0;cursor:default;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.skhide{display:none}
+.skres{display:grid;gap:12px;min-width:0}
+.skfound.bad{opacity:.75}
+.skfound .tick{margin:0}.skfound .tick span,.skticks .tick span,.skfolders .tick span{display:grid;min-width:0;overflow-wrap:anywhere}
+.skfound small,.skticks small,.skfolders small{color:var(--soft);font-size:13px}
+.skticks{display:grid;gap:2px}.skticks .tick{margin:6px 0}
+.skdet summary{color:var(--soft);font-size:13px;padding:2px 0}
+.skdet ul,.skdet ol{margin:6px 0 0;padding-left:20px}
+.skpre{max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
+.skfiles{margin:0;padding-left:20px;font:13px var(--mono);overflow-wrap:anywhere}
+.skscript{color:var(--alert)}
+.skwhen{display:grid;gap:8px}
+.skwhen select{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;max-width:100%}
+.skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.sktpl{gap:4px;text-align:left;padding:12px 14px}
+.sktpl:hover{border-color:var(--accent)}
+.sktpl span{color:var(--soft);font-size:13px}.sktpl small{color:var(--accent);font-size:12px;font-weight:600}
+.skprog{display:grid;gap:6px}
+.sktopics{display:flex;flex-wrap:wrap;gap:4px 6px;margin:2px 0 0;padding:0;list-style:none}
+.sktopics li{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 7px;color:var(--soft)}
+.sktopics li.done{border-color:var(--accent);color:var(--ink)}
+.skpast{margin:8px 0 0;padding-left:20px;display:grid;gap:8px}
+.skpast .lab{font-family:inherit;font-weight:600;font-size:13px;line-height:1.4;color:var(--soft);margin:0}
+.skask textarea,.sk .card>.field textarea{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:9px 11px;width:100%;min-width:0;resize:vertical}
+.skq{font-size:17px;line-height:1.4}.skq:focus{outline:0}
+.skchoices{display:flex;flex-wrap:wrap;gap:8px}
+.skchoice{font-weight:400;min-height:36px;padding:6px 12px;text-align:left}
+.skchoice:hover:not(:disabled){border-color:var(--accent)}
+.sked{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}
+.sktext{display:grid;gap:12px;min-width:0}
+.sked input,.sked textarea{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:9px 11px;width:100%;min-width:0}
+.sked textarea{resize:vertical}
+.sked [data-k=sk-body]{font:13px/1.55 var(--mono)}
+.sked .field>label{font-size:13px;color:var(--soft)}
+.sktest{position:sticky;top:0}
+.sktry{display:grid;gap:10px;min-width:0}
+.sktwo{display:grid;gap:12px}
+.sktwo section{display:grid;gap:4px;border-left:3px solid var(--line);padding-left:10px;min-width:0}
+.sktwo section:first-child{border-left-color:var(--accent)}
+.skhead{align-items:center;flex-wrap:wrap}
+.skon{width:auto;padding:0;gap:10px}
+.skbinrow{display:flex;justify-content:space-between;align-items:center;gap:12px;grid-template-columns:none}
+.skfolders{display:grid;gap:6px;max-height:min(46dvh,360px);overflow:auto}
+.skfolders .tick{margin:4px 0}
+.skparent p{overflow-wrap:anywhere}
+.skpath{display:flex;gap:8px}.skpath input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:9px 11px}
+@media (max-width:1100px){.sked{grid-template-columns:minmax(0,1fr)}.sktest{position:static}}
+.panel .sked{grid-template-columns:minmax(0,1fr)}.panel .sktest{position:static}
+@media (max-width:820px){.skbar,.skmeta,.skwarn,.skbin{padding-left:14px;padding-right:14px}.sked input,.sked textarea,.skask textarea,.skpath input{font-size:16px}}
+.panel .list :is(.skbar,.skmeta,.skwarn,.skbin){padding-left:14px;padding-right:14px}

@@ -9,7 +9,6 @@ use crate::{
 };
 use anyhow::Result;
 use std::{path::Path, time::Duration};
-use tokio::sync::Semaphore;
 
 /// What is written down as the owner's words after a tap on "Giao 100%".
 pub const HANDED: &str = "Giao 100% việc này cho bạn: tự làm tới cùng theo kế hoạch, thiếu gì thì tự hỏi người liên quan, tự tạo PR, tự nhắn lại người ta. Tôi chỉ duyệt code.";
@@ -20,9 +19,7 @@ pub const ASKED: &str = "⏳ Đang chờ";
 /// How often an answer that is not clear is asked about again, before the owner has to step in.
 const AGAIN: u32 = 5;
 /// What somebody who does not answer hears, one after the other, and then nothing more.
-const NUDGES: [&str; 3] = ["dạ câu trên mình xem giúp e với ạ, e đang chờ để làm tiếp", "dạ mình có thông tin câu e hỏi ở trên chưa ạ?", "dạ e nhắc lại câu trên xíu ạ, có câu trả lời là e làm tiếp liền"];
-/// Sessions of this kind at the same time. Each one is a whole Claude Code.
-pub static SLOTS: Semaphore = Semaphore::const_new(3);
+pub const NUDGES: [&str; 3] = ["dạ câu trên mình xem giúp e với ạ, e đang chờ để làm tiếp", "dạ mình có thông tin câu e hỏi ở trên chưa ạ?", "dạ e nhắc lại câu trên xíu ạ, có câu trả lời là e làm tiếp liền"];
 
 /// For reading a message that nobody but the assistant deals with.
 pub const TRIAGE: &str = "CHẾ ĐỘ GIAO 100%: chủ đã giao cho bạn tự lo việc này từ đầu tới cuối, chủ chỉ đọc code trong PR. Câu nào trong phần chọn kind trái với đoạn này thì theo đoạn này.\n\
@@ -45,6 +42,8 @@ pub fn rules(own: bool, chats: &str) -> String {
          - Trước khi tạo PR, tự đọc lại toàn bộ diff như người duyệt: đúng yêu cầu, không thừa, không hỏng chỗ khác gọi tới. Trong phần trả lời ghi cho chủ: đã sửa gì, ở đâu, đã kiểm tra gì, điều gì chưa kiểm tra.\n\
          - Yêu cầu có chỗ chưa rõ hoặc thấy cấn mà code, Jira, tài liệu không trả lời được: đừng đoán và đừng hỏi chủ, hỏi BA, SID hoặc người giao task đó. Ghi tên hội thoại trong <hoi_ai>...</hoi_ai>, chép y nguyên từ <chat_rieng>, để rỗng nếu là người đang nhắn; ghi câu hỏi trong <hoi_ho>...</hoi_ho>: nói rõ mã task, chỗ chưa rõ, đề xuất của bạn, đánh số nếu nhiều câu. Trợ lý gửi ngay, tắt phiên này, và gọi lại bạn khi người ta trả lời. Đừng tự chờ, đừng để chương trình nào chạy nền để chờ. Phần không phụ thuộc câu đó thì cứ làm trước. Đang hỏi thì không ghi tra_loi_slack.\n\
          - Khi được gọi lại vì có câu trả lời: đối chiếu từng câu đã hỏi với lời họ nói. Rõ hết rồi mới làm. Còn câu nào chưa trả lời, trả lời mơ hồ hoặc trái với code, Jira thì hỏi tiếp đúng câu đó bằng <hoi_ho>, tới khi rõ.\n\
+         - Cần hỏi nhiều người cùng một câu thì ghi các tên trong <hoi_ai> cách nhau bằng dấu ;. Cần đủ mọi người trả lời mới làm tiếp thì viết \"cả:\" ở đầu, ví dụ <hoi_ai>cả: [SID] A; [BA] B</hoi_ai>; không có thì một người trả lời là đủ.\n\
+         - Phải chờ một điều khác rồi mới làm tiếp được thì ghi thẻ, trợ lý tắt phiên này và gọi lại đúng lúc: tới một giờ <cho_den>YYYY-MM-DD HH:MM</cho_den> (giờ trên máy, tính từ hôm nay); một việc khác xong <cho_viec>số việc</cho_viec>; một PR <cho_pr>link|approved</cho_pr>, thay approved bằng merged hoặc checks nếu cần chờ merge hay chờ kiểm tra chạy xong. Đừng tự chờ trong phiên.\n\
          - Người nhờ cần biết kết quả thì ghi tra_loi_slack; có PR thì nói là đã làm xong, đang chờ duyệt, đừng nói là đã lên.\n\
          - can_hoi chỉ dành cho điều chỉ chủ mới quyết được.\n\
          <chat_rieng>\n{chats}\n</chat_rieng>",
@@ -214,6 +213,10 @@ impl App {
 
     /// Whether a step of handed-over work may be taken without the owner. The error says why the owner is asked.
     pub async fn judged(&self, task: i64, p: &Permit) -> std::result::Result<String, String> {
+        // Off means off, also for steps that are allowed anywhere else.
+        if let Some(name) = self.off_in(&p.command, &p.cwd) {
+            return Err(format!("lệnh này chạy trong hoặc đụng tới repo {name}, mà repo đó đang tắt"));
+        }
         if allowed(&p.command) {
             return Ok("bước thường của việc này".into());
         }
@@ -283,27 +286,46 @@ impl App {
     }
 
     /// What a session wants to ask somebody: puts it on the task as the message to send. The error is for the owner.
+    /// Several names, split by ";", are asked one after the other; "cả:" before them means all of them must answer.
     pub fn asks_around(&self, t: &mut Task, who: &str, text: &str) -> std::result::Result<(), String> {
-        let chat = if who.is_empty() || who == t.channel {
+        let (all, who) = who.trim().strip_prefix("cả:").map_or((false, who), |rest| (true, rest));
+        let names: Vec<&str> = who.split([';', '\n']).map(str::trim).filter(|x| !x.is_empty()).collect();
+        let chat_of = |name: &str| if name.is_empty() || name == t.channel {
             (t.channel != OWNER).then(|| t.channel.clone())
         } else {
-            self.chat_named(who).ok().flatten().filter(|c| c != OWNER && self.db().is_direct(c).unwrap_or(false))
+            self.chat_named(name).ok().flatten().filter(|c| c != OWNER && self.db().is_direct(c).unwrap_or(false))
         };
-        let Some(chat) = chat else {
-            return Err(format!("Cần hỏi {} mà tôi không thấy chat riêng nào tên như vậy trên Slack:\n{text}", if who.is_empty() { "người giao việc" } else { who }));
-        };
+        let first = names.first().copied().unwrap_or("");
+        let missing = |name: &str| format!("Cần hỏi {} mà tôi không thấy chat riêng nào tên như vậy trên Slack:\n{text}", if name.is_empty() { "người giao việc" } else { name });
+        let Some(chat) = chat_of(first) else { return Err(missing(first)) };
+        let mut more: Vec<String> = vec![];
+        for &name in names.iter().skip(1) {
+            match chat_of(name) {
+                Some(c) if c != chat && !more.contains(&c) => more.push(c),
+                Some(_) => {}
+                None => return Err(missing(name)),
+            }
+        }
         let (id, home) = (t.id, std::mem::replace(&mut t.target, chat.clone()));
         t.draft = text.into();
         t.file.clear();
-        let place = if chat == t.channel { conv_of(t) } else { chat };
+        let place = if chat == t.channel { conv_of(t) } else { chat.clone() };
+        let last = t.context.lines().last().unwrap_or("").to_string();
         let db = self.db();
         let save = || {
             db.set_meta(&format!("home:{id}"), &home)?;
             db.set_meta(&format!("waits:{id}"), &place)?;
             db.set_meta(&format!("asks:{id}"), text)?;
-            for k in ["asked_n", "nudge", "nudged"] {
+            for k in ["asked_n", "nudge", "nudged", "heard", "wake"] {
                 db.set_meta(&format!("{k}:{id}"), "")?;
             }
+            // Where answers may come from, who is asked, and who is still to be asked.
+            db.set_meta(&format!("places:{id}"), &place)?;
+            db.set_meta(&format!("who:{id}"), &std::iter::once(chat.clone()).chain(more.iter().cloned()).collect::<Vec<_>>().join("\n"))?;
+            db.set_meta(&format!("more:{id}"), &more.join("\n"))?;
+            db.set_meta(&format!("all:{id}"), if all && !more.is_empty() { "1" } else { "" })?;
+            // What the session had read, so that it later reads only what came after.
+            db.set_meta(&format!("slept:{id}"), &last)?;
             db.every(&format!("asked:{id}"), 0).map(|_| ())
         };
         save().map_err(|e| e.to_string())
@@ -316,7 +338,7 @@ impl App {
         if db.on(&format!("waits:{}", t.id))? && let Some(to) = db.meta(&home)?.filter(|x| !x.is_empty()) {
             t.target = to;
         }
-        for k in ["waits", "asks", "home", "asked_n", "nudge", "nudged"] {
+        for k in ["waits", "asks", "home", "asked_n", "nudge", "nudged", "places", "who", "more", "all", "heard", "wake", "max_wait"] {
             db.set_meta(&format!("{k}:{}", t.id), "")?;
         }
         Ok(())
@@ -352,18 +374,30 @@ impl App {
         Ok(true)
     }
 
-    /// Tasks that wait for an answer from this conversation, with what was asked.
+    /// Tasks that wait for an answer from this conversation, with what was asked. An answer may also come elsewhere: in
+    /// the private chat of somebody who was asked, or from such a person anywhere with the ticket the question named.
+    /// Triage then decides whether it really answers.
     pub fn waiting_here(&self, t: &Task) -> Result<Vec<(Task, String)>> {
         let here = conv_of(t);
         let db = self.db();
+        let direct = db.is_direct(&t.channel)?;
+        let news: String = t.context.lines().rev().take(3).collect::<Vec<_>>().join("\n").to_lowercase();
         let mut all = vec![];
         for id in db.flagged("waits:")? {
-            if db.meta(&format!("waits:{id}"))?.as_deref() != Some(&here) {
+            let place = db.meta(&format!("waits:{id}"))?.unwrap_or_default();
+            let who = crate::jobs::lines(&db.meta(&format!("who:{id}"))?.unwrap_or_default());
+            let asked = db.meta(&format!("asks:{id}"))?.unwrap_or_default();
+            let near = place == here
+                || crate::jobs::lines(&db.meta(&format!("places:{id}"))?.unwrap_or_default()).contains(&here)
+                || (direct && who.contains(&t.channel))
+                || (crate::jobs::tickets(&asked).iter().any(|k| news.contains(&k.to_lowercase()))
+                    && who.iter().any(|w| { let n = crate::jobs::person(w).split(" (").next().unwrap_or("").to_lowercase(); n.chars().count() > 1 && news.contains(&n) }));
+            if !near || place == crate::jobs::NOWHERE {
                 continue;
             }
             let o = db.get(id.parse()?)?;
             if o.id != t.id && matches!(o.status.as_str(), "fixed" | "waiting" | "asking") {
-                all.push((o, db.meta(&format!("asks:{id}"))?.unwrap_or_default()));
+                all.push((o, asked));
             }
         }
         Ok(all)
@@ -388,9 +422,28 @@ impl App {
                     db.set_meta(&format!("waits:{id}"), "")?;
                     continue;
                 }
+                // Asleep until a time or another job: nobody to remind.
+                if db.meta(&format!("waits:{id}"))?.as_deref() == Some(crate::jobs::NOWHERE) {
+                    continue;
+                }
+                // The same question to the next one, once the one before has it.
+                let mut more = crate::jobs::lines(&db.meta(&format!("more:{id}"))?.unwrap_or_default());
+                if !more.is_empty() && t.status == "fixed" && t.draft.is_empty() && db.full(t.id) {
+                    let next = more.remove(0);
+                    let mut places = crate::jobs::lines(&db.meta(&format!("places:{id}"))?.unwrap_or_default());
+                    places.push(next.clone());
+                    db.set_meta(&format!("places:{id}"), &places.join("\n"))?;
+                    db.set_meta(&format!("more:{id}"), &more.join("\n"))?;
+                    let asks = db.meta(&format!("asks:{id}"))?.unwrap_or_default();
+                    db.save(&Task { target: next, draft: asks, file: String::new(), ..t.clone() })?;
+                    again.push((t.id, t.rev));
+                    continue;
+                }
+                // The owner may have said when to remind for this one; 0 is never.
+                let hours = db.meta(&format!("nudge_h:{id}"))?.and_then(|h| h.parse::<i64>().ok()).unwrap_or(self.cfg.nudge_hours);
                 let n = db.meta(&format!("nudged:{id}"))?.and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
-                if let Some(words) = NUDGES.get(n as usize) && office && self.cfg.nudge_hours > 0 && t.status == "fixed" && t.draft.is_empty() && db.full(t.id)
-                    && db.since(&format!("asked:{id}"))?.is_some_and(|s| s >= self.cfg.nudge_hours * 3600) && db.every(&format!("nudge:{id}"), 72_000)?
+                if let Some(words) = NUDGES.get(n as usize) && office && hours > 0 && t.status == "fixed" && t.draft.is_empty() && db.full(t.id)
+                    && db.since(&format!("asked:{id}"))?.is_some_and(|s| s >= hours * 3600) && db.every(&format!("nudge:{id}"), 72_000)?
                 {
                     db.set_meta(&format!("nudged:{id}"), &(n + 1).to_string())?;
                     db.save(&Task { draft: (*words).into(), file: String::new(), ..t.clone() })?;

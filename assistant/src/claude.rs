@@ -45,7 +45,7 @@ pub fn hidden(file: &Path) -> bool {
 }
 
 /// Turns `data` back in everything Claude answered.
-fn restored(v: Value) -> Value {
+pub fn restored(v: Value) -> Value {
     match v {
         Value::String(s) => crate::store::restore(&s).into(),
         Value::Array(a) => a.into_iter().map(restored).collect(),
@@ -187,8 +187,20 @@ fn work_schema() -> Value {
         "required":["summary","draft","question","file"]})
 }
 
+/// The shape of the answer of a run in this mode.
+pub fn schema(mode: Mode) -> Value {
+    match mode {
+        Mode::Read => triage_schema(),
+        Mode::Learn => learn_schema(),
+        Mode::Judge => judge_schema(),
+        Mode::Work => work_schema(),
+        Mode::Edit | Mode::Desktop => fix_schema(),
+    }
+}
+
 impl Claude {
-    /// `way`: where DeskDive asks the owner about a step, for the desktop only.
+    /// `way`: where DeskDive asks the owner about a step, for the desktop only. Another AI does the run when the owner
+    /// chose one for its use (brains.rs); the desktop stays with Claude.
     #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
@@ -200,6 +212,27 @@ impl Claude {
         progress: Option<UnboundedSender<Step>>,
         way: &str,
     ) -> Result<Value> {
+        if let Some(u) = crate::brains::Use::of(mode)
+            && let Some(list) = self.seen.brains.order(u)
+        {
+            return self.seen.brains.run_for(self, list, u, prompt, cwd, dirs, mode, limit, progress, way).await;
+        }
+        Ok(self.run_claude(prompt, cwd, dirs, mode, limit, progress, way, crate::brains::As::default()).await?.0)
+    }
+
+    /// The run itself, with what it cost when Claude says so. `who` gives an API key and a model instead of the owner's own.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_claude(
+        &self,
+        prompt: &str,
+        cwd: &Path,
+        dirs: &[PathBuf],
+        mode: Mode,
+        limit: Duration,
+        progress: Option<UnboundedSender<Step>>,
+        way: &str,
+        who: crate::brains::As,
+    ) -> Result<(Value, f64)> {
         #[cfg(test)]
         if let Some(f) = &self.fake {
             if let (Mode::Edit, Some(p)) = (mode, &progress) {
@@ -209,12 +242,16 @@ impl Claude {
             if let Some(why) = v["fail"].as_str() {
                 bail!(explain(why));
             }
-            return Ok(restored(v));
+            return Ok((restored(v), 0.0));
         }
         // What never changes goes where Claude keeps it between runs, so only the rest is read anew each time. The folder
         // of the run is named after that, or no two runs would begin the same.
         let (rules, prompt) = prompt.split_once(RULES_END).unwrap_or(("", prompt));
         let mut c = command(&self.exe);
+        if let Some(key) = &who.key {
+            // Only in the environment of this one run, never in its arguments.
+            c.env("ANTHROPIC_API_KEY", key.expose());
+        }
         if !rules.is_empty() {
             c.args(["--exclude-dynamic-system-prompt-sections", "--append-system-prompt", rules]);
         }
@@ -226,13 +263,7 @@ impl Claude {
                 Mode::Work => "Read,Grep,Glob,Edit,Write,WebSearch,WebFetch",
             }])
             .args(["--disallowedTools", &secrets()])
-            .args(["--json-schema", &match mode {
-                Mode::Read => triage_schema(),
-                Mode::Learn => learn_schema(),
-                Mode::Judge => judge_schema(),
-                Mode::Work => work_schema(),
-                _ => fix_schema(),
-            }.to_string()])
+            .args(["--json-schema", &schema(mode).to_string()])
             .args(["--max-budget-usd", &self.budget.to_string()]);
         match mode {
             Mode::Read | Mode::Learn | Mode::Judge => {}
@@ -253,7 +284,7 @@ impl Claude {
         if mode == Mode::Judge {
             // Asked in the middle of the work, so it has to be quick.
             c.args(["--model", "sonnet"]);
-        } else if let Some(m) = &self.model {
+        } else if let Some(m) = who.model.as_ref().or(self.model.as_ref()) {
             c.args(["--model", m]);
         }
         for d in dirs {
@@ -295,6 +326,6 @@ impl Claude {
         if v["is_error"] == true || !v["structured_output"].is_object() {
             bail!(explain(v["result"].as_str().or(v["subtype"].as_str()).unwrap_or("không rõ")));
         }
-        Ok(restored(v["structured_output"].clone()))
+        Ok((restored(v["structured_output"].clone()), v["total_cost_usd"].as_f64().unwrap_or(0.0)))
     }
 }

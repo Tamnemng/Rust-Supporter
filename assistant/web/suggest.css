@@ -1,0 +1,24 @@
+/* Suggested answers in the box, and the catch-up card (suggest.js) */
+.sg-host{position:relative}
+.sg-ghost{position:absolute;margin:0;z-index:1;pointer-events:none;overflow:hidden;box-sizing:border-box;border:0 solid transparent;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;background:none}
+.sg-ghost[hidden],.sg-hint[hidden]{display:none}
+.sg-pre{color:transparent}
+.sg-tail{color:var(--soft)}
+.sg-hint{margin:2px 10px 0;font-size:12px;color:var(--soft)}
+.sg-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.sg-sumb{min-height:30px;padding:4px 10px;font-size:13px}
+.thread .ah .sg-sumb{flex:none}
+.sg-sum{margin:8px 16px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);display:grid;gap:6px;max-height:40vh;overflow:auto;flex:none}
+.thread .sg-sum{margin:8px 12px 0}
+.sg-sh{display:flex;align-items:center;gap:8px}
+.sg-st{flex:1;margin:0;font-size:15px;font-weight:700}
+.sg-sb .dim{margin:0}
+.sg-sl{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.sg-sl li{display:flex;gap:10px;align-items:baseline;min-width:0}
+.sg-k{flex:none;min-width:76px;font-size:12px;color:var(--soft)}
+.sg-k.sg-asked{color:var(--accent)}
+.sg-go{min-width:0;padding:0;text-align:left;font-size:15px;line-height:1.4;color:var(--ink);white-space:normal}
+.sg-go:hover,.sg-go:focus-visible{color:var(--link);text-decoration:underline}
+@media (max-width:820px){.sg-sum{margin:8px 8px 0}.sg-sl li{flex-direction:column;gap:0}.sg-k{min-width:0}}
+@media print{.sg-ghost,.sg-hint,.sg-sum{display:none}}

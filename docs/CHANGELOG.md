@@ -1,0 +1,38 @@
+# Có gì mới trong RSP
+
+Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải của bản kế tiếp và hiện trong app sau khi cập nhật.
+
+## Bản tới
+
+### Mới
+- Slack được làm lại giống app máy tính, nhanh hơn. Tự chọn mục nào hiện ở thanh trái.
+- Bảng việc: nhiều việc chạy cùng lúc, tới 6 việc. Việc chờ người khác trả lời thì ngủ, có tin là làm tiếp.
+- Mở Excel, Word, PDF, 3D, HTML, ảnh và video ngay trong app.
+- Màn Code mới: lịch sử commit, ai viết dòng nào, so sánh hai bản, mở nhanh hơn.
+- Gợi ý câu trả lời trong ô soạn tin, bấm Tab để dùng. Tóm tắt chat dài.
+- Dạy kỹ năng cho trợ lý bằng hỏi đáp, hoặc mang skill của Claude Code vào. Trợ lý có sẵn cách làm cơ bản.
+- Dùng được AI khác ngoài Claude: Codex, Antigravity, Gemini và dịch vụ dùng khoá API.
+- Tự chọn hình, chỗ đứng, cỡ và màu của trợ lý trong Slack.
+- Hai máy cùng tài khoản Slack tự nhận ra nhau, chọn một máy làm việc.
+- Thêm repo bằng cách chọn thư mục.
+
+### Sửa lỗi
+- Ảnh, avatar và file trong Slack hiện đủ.
+- Mở app là thấy Slack ngay, không còn chờ lâu ở màn đăng nhập.
+- Cửa sổ Cài đặt rộng hơn, ảnh nền dễ nhìn hơn.
+
+## 0.10.1
+
+### Mới
+- Slack ngay trong RSP, không cần mở Slack riêng: kênh, chat riêng, thread, ảnh, file và gọi nhóm (huddle) có micro và chia sẻ màn hình.
+- Xem code ngay trong app: danh sách file đã đổi và phần khác nhau của từng file.
+- Quyền theo từng người và từng repo: ai được nhờ trợ lý làm gì, ở repo nào.
+- Kiến thức: ghi lại những điều trợ lý cần biết về công việc của bạn, nó dùng khi trả lời.
+- Điều khiển máy này từ một máy khác.
+- Tự chọn màu và ảnh nền cho app.
+- Bong bóng trợ lý trên màn hình: bấm vào là hỏi được ngay, có số việc đang chờ. Bật trong menu ở icon cạnh đồng hồ.
+- Chế độ trợ lý ngay trong một chat Slack.
+- Xem có gì mới ở mỗi bản, ngay trong app.
+
+### Sửa lỗi
+- Đăng nhập Slack giờ là một bước riêng, xong là tự đóng.

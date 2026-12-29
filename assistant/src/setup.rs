@@ -81,7 +81,7 @@ impl Facts {
         let mut add = |mark: &str, text: String| out += &format!("{mark} {text}\n");
         match &self.claude {
             Some(p) => add("✅", format!("Claude Code: {}\n   Nếu chưa đăng nhập thì mở nó lên và đăng nhập một lần.", p.display())),
-            None => add("❌", "Thiếu Claude Code, trợ lý chưa đọc hiểu được tin.\n   Cách cài: mở PowerShell, chạy  irm https://claude.ai/install.ps1 | iex  rồi gõ claude để đăng nhập.\n   Hoặc cài tiện ích Claude Code trong VS Code.".into()),
+            None => add("➖", "Chưa có Claude Code: RSP chạy như Slack thường, chưa có trợ lý. Cài đặt vẫn xong được.\n   Muốn dùng trợ lý: mở PowerShell, chạy  irm https://claude.ai/install.ps1 | iex  rồi gõ claude để đăng nhập.\n   Hoặc cài tiện ích Claude Code trong VS Code.".into()),
         }
         if self.toasts {
             add("✅", "Đọc được thông báo Windows.".into());
@@ -120,14 +120,40 @@ impl Facts {
     /// The same for the app's window. `cfg` is None before anything was set up.
     pub fn json(&self, cfg: Option<&Config>) -> serde_json::Value {
         serde_json::json!({"set":cfg.is_some(),"owner":cfg.map(|c| c.owner.clone()),"claude":self.claude.is_some(),"signed_in":self.claude.as_deref().is_some_and(signed_in),
-            "cloudflared":self.cloudflared.is_some(),"git":self.git,"toasts":self.toasts,"deskdive":self.deskdive,"repos":self.repos})
+            "cloudflared":self.cloudflared.is_some(),"git":self.git,"toasts":self.toasts,"deskdive":self.deskdive,"repos":self.repos,"remote":crate::remote::joined()})
     }
 }
 
 fn signed_in(exe: &Path) -> bool {
-    use std::os::windows::process::CommandExt;
-    let said = std::process::Command::new(exe).args(["auth", "status"]).creation_flags(claude::NO_WINDOW).stdin(std::process::Stdio::null()).output();
-    said.is_ok_and(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).is_ok_and(|v| v["loggedIn"] == true))
+    auth(exe) == Some(true)
+}
+
+/// Whether Claude Code is signed in, as `claude auth status` says. Its files and tokens are never read here.
+/// None when it gave no clear answer: it did not start, took too long, or said something else. Blocks.
+pub fn auth(exe: &Path) -> Option<bool> {
+    use std::{io::Read, os::windows::process::CommandExt, process::Stdio, time::{Duration, Instant}};
+    let mut child = std::process::Command::new(exe).args(["auth", "status"]).creation_flags(claude::NO_WINDOW)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let out = child.stdout.take()?;
+    let read = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = out.take(1_000_000).read_to_end(&mut b);
+        b
+    });
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let said = read.join().ok()?;
+    serde_json::from_slice::<serde_json::Value>(&said).ok()?["loggedIn"].as_bool()
 }
 
 /// Answers that were given all at once. They go through the same questions, so the same rules hold.

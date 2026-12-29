@@ -223,7 +223,7 @@ checksum = "759826d540d3707afbe81a6bf65c19d99a57c83859d0b79679db04f0513c2a92"
 
 [[package]]
 name = "deskdive-assistant"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -237,6 +237,7 @@ dependencies = [
  "keyring",
  "qrcode",
  "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

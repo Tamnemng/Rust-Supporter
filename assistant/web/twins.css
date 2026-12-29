@@ -1,0 +1,29 @@
+/* The owner's computers (twins.js): cards, the choice of the one that works, pairing */
+.twins{display:grid;gap:14px;min-width:0}
+.twins p{margin:0}
+.twhow{display:grid;gap:4px;padding:12px 14px;border:1px dashed var(--line);border-radius:8px}
+.twcards,.twnew{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.twcard{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;min-width:0}
+.twcard.on{border-color:var(--accent)}
+.twicon{color:var(--soft);flex:none}
+.twcard.on .twicon{color:var(--accent)}
+.twtext{display:grid;gap:2px;min-width:0}
+.twtext b{overflow-wrap:anywhere}
+.twtag{justify-self:start;font-size:12px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:0 6px}
+.twwarn{font-size:13px;color:var(--alert)}
+.twacts{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:flex-end}
+.twacts .link{padding:4px 2px}
+.twnew li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.twpair{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--accent);border-radius:8px;background:var(--card)}
+.twdigits{font:700 26px var(--mono);letter-spacing:.12em;color:var(--ink)}
+.twpick legend{font-weight:700}
+.twpick .tick{margin:8px 0}
+.twoff{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--alert);border-radius:8px}
+.twinat{font-size:13px;color:var(--soft);display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0;overflow-wrap:anywhere;text-align:right;justify-content:flex-end}
+.twinat.bad{color:var(--alert)}
+.twinat .link{padding:2px 0;font-size:13px}
+@media (max-width:560px){
+  .twcard,.twnew li{grid-template-columns:auto 1fr}
+  .twacts,.twnew li .btn{grid-column:1/-1;justify-content:flex-start;justify-self:start}
+  .twinat{text-align:left;justify-content:flex-start}
+}

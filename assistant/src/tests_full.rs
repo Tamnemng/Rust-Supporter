@@ -297,7 +297,7 @@ async fn permissions_are_given_only_for_what_was_handed_over() {
     assert!(seen.len() == 1 && seen[0].contains("git checkout fix/a && npx tsc"), "{seen:?}");
     assert!(r.app.asks.lock().unwrap().is_empty());
     let mut yes = ask("python doi-ban-dang-mo.py");
-    r.until(|r| !r.app.asks.lock().unwrap().is_empty()).await;
+    r.until(|r| !r.app.asks.lock().unwrap().is_empty() && r.texts().contains("sửa bản đang mở")).await;
     assert!(yes.try_recv().is_err() && r.texts().contains("Tôi không tự cho phép vì: sửa bản đang mở"), "{}", r.texts());
     let n = r.app.asks.lock().unwrap()[&id].id;
     r.app.on_action(id, 0, &format!("deny:{n}")).await.unwrap();

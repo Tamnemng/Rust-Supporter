@@ -1,5 +1,7 @@
 'use strict';
 (() => {
+  // The app's own window gives the page window.RSP. Seen once, here: other parts may make an RSP of their own later.
+  const inApp = !!window.RSP?.ask;
   // ---- the key: behind the # of the link, never sent, and taken out of the address bar at once ----
   const here = ['127.0.0.1', 'localhost'].includes(location.hostname);
   // The address outside changes with every start, and may belong to somebody else later. So there it lives as long as the tab.
@@ -66,9 +68,9 @@
 
   function closed(title, words) {
     app.replaceChildren(el('div.lock', null, el('h1', null, title), el('p', null, words),
-      el('p.txt', null, 'Lấy link: nhắn "web" cho trợ lý trong app điện thoại, hoặc chạy trên máy tính:'), el('pre', null, 'deskdive-assistant web')));
+      el('p.txt', null, 'Lấy link mới trong app RSP trên máy tính, hoặc chạy trên máy tính:'), el('pre', null, 'deskdive-assistant web')));
   }
-  if (!secret) return closed('RSP', 'Trang này cần link đầy đủ do trợ lý đưa.');
+  if (!secret) return closed('RSP', 'Trang này cần link đầy đủ từ app RSP trên máy tính.');
   if (!crypto.subtle || !window.DecompressionStream) return closed('RSP', 'Trình duyệt này quá cũ. Bạn dùng Chrome, Edge, Firefox hoặc Safari bản mới nhé.');
 
   // ---- sealed talk with the computer ----
@@ -96,7 +98,7 @@
   const S = { tasks: [], chats: [], threads: [], agenda: { items: [] }, helpers: { items: [] }, memory: { items: [] }, settings: {} };
   const have = {};
   let last = 0, feed = [], ready = false, lost = '', skew = 0;
-  const ui = { tab: 'tasks', at: { tasks: null, slack: null, claude: null, plan: null, team: null, mind: null }, drafts: {}, tap: {}, steps: {}, edit: null };
+  const ui = { tab: 'slack', at: { tasks: null, slack: null, code: null, claude: null, plan: null, team: null, rights: null, mind: null }, drafts: {}, tap: {}, steps: {}, edit: null, code: null, refocus: null };
   const seen = {}; // chat -> newest message that was looked at
   try { Object.assign(seen, JSON.parse(localStorage.getItem('dd-seen') || '{}')); } catch { /* nothing kept */ }
   let sessions = null, folders = [], opened = null, usage = null;
@@ -145,9 +147,10 @@
   }
 
   // ---- questions ----
-  function dialog(title, kids, ok, danger) {
+  function dialog(title, kids, ok, danger, check) {
     return new Promise((done) => {
-      const d = el('dialog', null, el('form', { method: 'dialog' }, el('h2', null, title), kids,
+      // A check that fails keeps the dialog open, with what was filled in.
+      const d = el('dialog', null, el('form', { method: 'dialog', onsubmit: (e) => { if (check && e.submitter?.value !== 'no' && !check()) e.preventDefault(); } }, el('h2', null, title), kids,
         el('div.row', null, el('button.btn' + (danger ? '.bad' : '.go'), { value: 'yes' }, ok), el('button.btn', { value: 'no', type: 'button', onclick: () => d.close('no') }, 'Thôi'))));
       d.addEventListener('close', () => { d.remove(); done(d.returnValue === 'yes' ? d : null); });
       document.body.append(d);
@@ -157,22 +160,36 @@
   const sure = (title, words, ok, danger) => dialog(title, el('p', null, words), ok, danger);
   const field = (label, input) => el('label.field', null, el('span', null, label), input);
 
+  // ---- the gate: the assistant's parts exist only once Claude is connected. Before the first word from the computer: closed ----
+  const gate = { state: null, why: '' };
+  /** The one question every part of the assistant asks before it is built. */
+  const on = () => gate.state === 'ready' || gate.state === 'lost';
+
   // ---- screens ----
-  const TABS = [['tasks', 'Việc'], ['slack', 'Slack'], ['claude', 'Claude'], ['plan', 'Lịch'], ['team', 'Đội'], ['mind', 'Trí nhớ']];
-  const needs = () => S.tasks.filter((t) => waits(t) && t.kind !== 'fyi').sort((a, b) => (b.priority ?? 1) - (a.priority ?? 1));
+  const TABS = [['slack', 'Slack'], ['tasks', 'Việc'], ['code', 'Code'], ['claude', 'Claude'], ['plan', 'Lịch'], ['team', 'Đội'], ['rights', 'Quyền'], ['mind', 'Trí nhớ']];
+  // An older assistant has no rights to show. Closed, there is only Slack.
+  const tabs = () => TABS.filter(([k]) => k === 'slack' || (on() && (k !== 'rights' || S.rights)));
+  const allowed = (tab) => tabs().some(([k]) => k === tab);
+  const needs = () => on() ? S.tasks.filter((t) => waits(t) && t.kind !== 'fyi').sort((a, b) => (b.priority ?? 1) - (a.priority ?? 1)) : [];
   const unread = (c) => c.how === 'in' && c.mid > (seen[c.chat] ?? 0);
 
   function open(tab, at) {
+    // An address of a part that is closed leads Home.
+    if (!allowed(tab)) { tab = 'slack'; at = null; }
     ui.tab = tab;
     ui.at[tab] = at ?? null;
     ui.edit = null;
     opened = null;
+    if (ui.code && !(tab === 'tasks' && at === ui.code.task)) codeState(null);
     history.pushState({ tab, at: at ?? null }, '', '#' + tab + (at != null ? '/' + encodeURIComponent(at) : ''));
     look(); draw(true);
+    if (tab === 'tasks' && typeof at === 'number') autoCode(at);
   }
   window.addEventListener('popstate', (e) => {
-    const s = e.state || { tab: 'tasks', at: null };
+    let s = e.state || { tab: 'tasks', at: null };
+    if (!allowed(s.tab)) s = { tab: 'slack', at: null };
     ui.tab = s.tab; ui.at[s.tab] = s.at; ui.edit = null; opened = null;
+    codeState(s.code && s.tab === 'tasks' ? s.at : null);
     look(); draw(true);
   });
 
@@ -184,9 +201,9 @@
     try {
       let v = null;
       if (ui.tab === 'tasks' && typeof at === 'number') v = await call('ask', { what: 'task', task: at });
-      if (ui.tab === 'slack' && !sl.K.known) return;
-      if (ui.tab === 'slack' && sl.K.on) { if (at) await sl.openChat(at); v = { items: [] }; }
-      else if (ui.tab === 'slack' && at) v = await call('ask', { what: 'chat', chat: at });
+      // A Slack that is signed in draws and fetches its own chats.
+      if (ui.tab === 'slack' && (!sl.K.known || sl.K.on)) return;
+      if (ui.tab === 'slack' && at && S.chats.some((c) => c.chat === at)) v = await call('ask', { what: 'chat', chat: at });
       if (ui.tab === 'claude') {
         const list = await call('ask', { what: 'sessions' }, 40000);
         if (mine !== looking) return;
@@ -214,9 +231,11 @@
     return item(t.task, t.title || 'Đang xem tin…', el(bad ? 'span.bad' : waits(t) ? 'span.hot' : 'span', null, p?.busy ? 'Đã gửi lựa chọn' : calm(t.heading)), t.mine ? 'Bạn giao' : t.from, el('span', null, ago(t.at)), t.status === 'closed' ? '.done' : '');
   }
   function flip(name, on, type, warn, extra) {
-    return el('button.flip', { role: 'switch', 'aria-checked': String(!!on), onclick: async () => {
-      if (!on && !await sure(`Bật ${name.toLowerCase()}?`, warn, 'Bật')) return;
-      if (await tell({ type, on: !on, ...extra })) toast((on ? 'Đang tắt ' : 'Đang bật ') + name.toLowerCase());
+    // Turns at once; goes back by itself when the computer does not say the same within a minute.
+    const k = 'flip:' + type + (extra ? JSON.stringify(extra) : ''), now = want(k, !!on);
+    return el('button.flip', { role: 'switch', 'aria-checked': String(now), onclick: async () => {
+      if (!now && !await sure(`Bật ${name.toLowerCase()}?`, warn, 'Bật')) return;
+      await switched(k, now, { type, on: !now, ...extra });
     } }, el('span', null, name), el('i'));
   }
 
@@ -225,7 +244,7 @@
       const need = needs(), busy = S.tasks.filter((t) => t.status === 'fixing' || t.status === 'triaging');
       const told = S.tasks.filter((t) => t.status === 'fixed' || (waits(t) && t.kind === 'fyi')), done = S.tasks.filter((t) => t.status === 'closed');
       const word = inBox('assistant').findLast((v) => v.type === 'text' || v.type === 'me');
-      return [el('div.head', null, el('h1', null, 'Việc')),
+      return [el('div.head', null, el('h1', null, 'Việc'), addons.twins?.head?.(S.twin) || null, addons.jobs?.button?.() || null),
         item('assistant', 'Trò chuyện với trợ lý', '', word ? flat(calm(word.text)) : 'Giao việc mới ở đây', el('span', null, ago(word?.at))),
         sect('Cần bạn quyết', need.length), need.length ? need.map(row) : el('p.empty', null, 'Không có gì cần bạn quyết.'),
         busy.length + told.length + done.length ? el('details.others', { open: ui.others ?? false, ontoggle: (e) => { ui.others = e.target.open; } },
@@ -235,9 +254,8 @@
           done.length ? [sect('Đã kết thúc'), done.map(row)] : null) : null];
     },
     slack() {
-      if (sl.K.on) return sl.list();
       return [el('div.head', null, el('h1', null, 'Slack')), sl.banner(),
-        S.chats.length ? S.chats.map((c) => item(c.chat, c.chat, c.auto ? el('span.hot', null, 'tự trả lời') : '', (c.how === 'in' ? '' : 'Bạn: ') + flat(c.text), unread(c) ? el('span.badge', null, 'mới') : el('span', null, ago(c.at)))) : el('p.empty', null, 'Chưa có tin Slack.')];
+        !on() ? null : S.chats.length ? S.chats.map((c) => item(c.chat, c.chat, c.auto ? el('span.hot', null, 'tự trả lời') : '', (c.how === 'in' ? '' : 'Bạn: ') + flat(c.text), unread(c) ? el('span.badge', null, 'mới') : el('span', null, ago(c.at)))) : el('p.empty', null, 'Chưa có tin Slack.')];
     },
     claude() {
       const all = sessions || [];
@@ -278,10 +296,25 @@
       return [el('div.head', null, el('h1', null, 'Đội trợ lý'), el('button.btn', { onclick: () => open('team', 'new') }, 'Thêm')),
         S.helpers.items.map((h) => item(h.id, h.name, h.on ? '' : 'đang tắt', flat(h.job), el('span', null, h.open ? h.open + ' đang mở' : ''), h.on ? '' : '.done'))];
     },
+    rights() {
+      const r = rt();
+      if (!r) return [el('div.head', null, el('h1', null, 'Quyền')), el('p.empty', null, 'Đang mở…')];
+      const people = [...r.people].sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi'));
+      const screen = want('screen', r.screen);
+      return [el('div.head', null, el('h1', null, 'Quyền'), el('button.btn', { onclick: () => open('rights', ':new') }, 'Thêm người')),
+        item(':repos', 'Repo', '', `${r.repos.filter((x) => x.on).length}/${r.repos.length} repo đang bật`),
+        sect('Người', people.length), people.length ? people.map((p) => item(p.name, p.name, p.how || '', cap(granted(p)))) : el('p.empty', null, 'Chưa có ai. Khi người mới nhắn, trợ lý hỏi bạn cho họ quyền gì.'),
+        sect('Màn hình'), sw('DeskDive', 'Cho trợ lý xem và bấm trên màn hình máy này', screen, async () => {
+          if (!screen && !await sure('Cho trợ lý dùng màn hình?', 'Trợ lý xem màn hình, bấm chuột và gõ phím trên máy này khi việc cần.', 'Cho phép')) return;
+          switched('screen', screen, { type: 'screen', on: !screen });
+        }, { 'data-k': 'screen' })];
+    },
     mind() {
       const all = S.memory.items, guess = all.filter((n) => n.how === 'guess'), told = all.filter((n) => n.how !== 'guess');
       const one = (n) => item(n.id, n.text, n.used ? `đã dùng ${n.used} lần` : '', '', el('span', null, ago(n.at)));
       return [el('div.head', null, el('h1', null, 'Trí nhớ'), el('button.btn', { onclick: () => open('mind', 'new') }, 'Thêm')),
+        addons.skills?.list?.() || null,
+        rt() ? [loreList('talk'), loreList('code')] : null,
         item('use', 'Context và lượt dùng', '', 'Đã dùng bao nhiêu, còn bao nhiêu'),
         flip('Tự học thói quen', S.memory.learning, 'learning', 'Trợ lý rút ra thói quen từ cách bạn sửa, duyệt và dặn. Điều tự học luôn được đánh dấu để bạn xem.'),
         guess.length ? [sect('Tự học, chờ bạn xem', guess.length), guess.map(one)] : null, sect('Bạn đã dặn', told.length), told.length ? told.map(one) : el('p.empty', null, 'Chưa có điều nào.')];
@@ -316,9 +349,12 @@
     const main = t.buttons.find((b) => b[0].startsWith('allow:'))?.[0] || ['approve', 'send', 'push', 'calendar'].find((x) => t.buttons.some((b) => b[0] === x));
     const editing = ui.edit?.task === t.task;
     return el('section.card' + (waits(t) ? '.ask' : ''), null,
-      el('div', null, el('div.kind', null, calm(t.heading) + (t.helper ? ' · ' + t.helper : '')), el('h2', null, t.title || 'Đang xem tin…')),
+      el('div.chead', null, el('div', null, el('div.kind', null, calm(t.heading) + (t.helper ? ' · ' + t.helper : '')), el('h2', null, t.title || 'Đang xem tin…')),
+        t.has_code && S.rights ? el('button.btn', { 'data-k': 'code:' + t.task, 'aria-expanded': String(ui.code?.task === t.task), onclick: () => codeOpen(t.task) }, 'Xem code') : null),
+      t.person?.new && t.person.name && S.rights ? el('div.newp', null, el('span', null, 'Người mới: ', el('b', null, t.person.name)),
+        el('button.btn', { onclick: () => askPerson(t.person.name) }, 'Chọn quyền cho ' + t.person.name)) : null,
       list.map(([label, text]) => el('div', null, label ? el('div.lab', null, label) : null, /^(Repo|File|Gửi kèm)/.test(label) ? el('div.txt', null, text) : rich(text))),
-      said ? el('div', null, el('div.lab.out', null, said.label), editing ? field('Sửa rồi gửi bằng tên bạn', el('textarea', { rows: 5, value: ui.edit.text, 'data-k': 'edit', oninput: (e) => { ui.edit.text = e.target.value; } })) : el('div.quote.txt', null, said.text)) : null,
+      said ? el('div', null, ...(([first, ...more]) => [el('div.lab.out', null, first.trim() + (more.length ? ':' : '')), more.length ? el('div.lab.under', null, more.join(' ').trim()) : null])(String(said.label).split('\n')), editing ? field('Sửa rồi gửi bằng tên bạn', el('textarea', { rows: 5, value: ui.edit.text, 'data-k': 'edit', oninput: (e) => { ui.edit.text = e.target.value; } })) : el('div.quote.txt', null, said.text)) : null,
       p ? el('p.say' + (p.bad ? '.bad' : ''), { role: 'status' }, p.text) : null,
       p?.busy ? null : editing ? el('div.row', null, el('button.btn.go', { onclick: () => sendEdited(t) }, 'Gửi câu đã sửa'), el('button.btn', { onclick: () => { ui.edit = null; draw(true); } }, 'Bỏ sửa'))
         : el('div.row', null, t.buttons.map(([a, name]) => el('button.btn' + (a === main ? '.go' : a === 'close' ? '.bad' : ''), { 'data-k': a, onclick: () => choose(t, a) }, name)),
@@ -334,7 +370,7 @@
   }
 
   const LOGGED = { 'dặn': 1, 'duyệt plan': 'Bạn duyệt kế hoạch', 'duyệt gửi': 'Bạn duyệt gửi', 'duyệt push': 'Bạn duyệt push', 'kết thúc': 'Bạn kết thúc việc', 'cho phép': 'Bạn cho phép', 'không cho phép': 'Bạn không cho phép', 'thêm lịch': 'Bạn thêm vào lịch' };
-  const PICKS = { approve: 'Duyệt', send: 'Gửi', push: 'Push', close: 'Kết thúc việc', calendar: 'Thêm vào lịch' };
+  const PICKS = { approve: 'Duyệt', send: 'Gửi', push: 'Push', close: 'Kết thúc việc', calendar: 'Thêm vào lịch', repo_on: 'Bật repo', once: 'Cho phép lần này', always: 'Luôn cho phép' };
   function talk(rows, link) {
     const out = [];
     let steps = [];
@@ -386,7 +422,7 @@
 
   const MAINS = {
     tasks(at) {
-      if (at == null && matchMedia('(min-width:821px)').matches) at = 'assistant';
+      if (at == null && matchMedia('(min-width:1000px)').matches) at = 'assistant';
       if (at === 'assistant') {
         const rows = inBox('assistant');
         // A question that was only put on a card belongs in the conversation too.
@@ -405,12 +441,11 @@
       // Before the feed began there is only the log.
       const old = (more?.log || []).filter((l) => LOGGED[l.what] && l.who === 'chủ' && (!rows.length || +new Date(l.at.replace(' ', 'T')) < rows[0].at - 2000))
         .map((l) => l.what === 'dặn' ? { type: 'me', at: +new Date(l.at.replace(' ', 'T')), text: l.text } : { type: 'me', action: true, at: +new Date(l.at.replace(' ', 'T')), text: LOGGED[l.what].slice(4) });
-      return pane(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : '')), [cardOf(t), talk([...old, ...rows, ...waiting(box)])],
+      return pane(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : '')), [addons.jobs?.line?.(t) || null, cardOf(t), talk([...old, ...rows, ...waiting(box)])],
         t.status === 'closed' && !t.mine ? null : composer(box, waits(t) ? 'Trả lời hoặc dặn cách làm' : 'Nhắn thêm về việc này', (text, id, bad) => tell({ type: 'text', task: at, text, id }, bad)));
     },
     slack(at) {
-      if (sl.K.on) return sl.main(at);
-      if (!at) return pane(head('Slack', ''), el('p.empty', null, 'Chọn một cuộc trò chuyện.'));
+      if (!on() || !at || !S.chats.some((x) => x.chat === at)) return pane(head('Slack', ''), sl.K.known ? sl.signin() : el('p.empty', null, 'Đang mở…'));
       const c = S.chats.find((x) => x.chat === at), rows = opened?.at === at ? opened.v.items : [];
       const cards = S.tasks.filter((t) => waits(t) && t.chat === at && t.copy);
       const threads = S.threads.filter((t) => t.chat === at);
@@ -485,7 +520,21 @@
         el('div.row', null, el('button.btn.go', { onclick: async () => { if (!f.name.trim()) return toast('Trợ lý này chưa có tên'); if (await tell({ type: 'helper_save', n: old ? at : 0, ...f })) { toast('Đã gửi tới máy tính'); open('team', null); } } }, 'Lưu'),
           old && !old.builtin ? el('button.btn.bad', { onclick: async () => { if (await sure('Xoá trợ lý này?', old.name, 'Xoá', true) && await tell({ type: 'helper_drop', n: at })) open('team', null); } }, 'Xoá') : null)));
     },
+    rights(at) {
+      const r = rt();
+      if (at == null && matchMedia('(min-width:1000px)').matches) at = ':repos';
+      if (!r) return pane(head('Quyền', ''), el('p.empty', null, 'Đang mở…'));
+      if (at === ':repos') return repoPage(r);
+      const old = at === ':new' ? null : personOf(at);
+      if (at !== ':new' && !old) return pane(head('Quyền', ''), el('p.empty', null, at == null ? 'Chọn repo hoặc một người.' : 'Không còn người này.'));
+      const f = ui.edit?.person === at ? ui.edit.v : (ui.edit = { person: at, v: old ? copyOf(old) : blank('') }).v;
+      return pane(head(old ? old.name : 'Người mới', old?.how || ''), el('div.card', null, personForm(f, !old),
+        el('div.row', null, el('button.btn.go', { onclick: async () => { if (checkPerson(f, !old) && await savePerson(f)) { toast('Đã gửi tới máy tính'); open('rights', null); } } }, 'Lưu'),
+          old ? el('button.btn.bad', { onclick: async () => { if (await sure('Xoá ' + old.name + '?', 'Trợ lý quên các quyền đã cho người này. Lần sau họ nhắn thì hỏi lại bạn như người mới.', 'Xoá', true) && await tell({ type: 'person_drop', name: old.name })) open('rights', null); } }, 'Xoá') : null)));
+    },
     mind(at) {
+      if (typeof at === 'string' && at.startsWith('lore:')) return lorePage(at);
+      if (typeof at === 'string' && at.startsWith('skill:') && addons.skills?.page) return addons.skills.page(at, pane, head);
       if (at === 'use') {
         const u = S.memory.use || {}, n = (x) => (x || 0).toLocaleString('vi-VN');
         const line = (name, x) => el('div', null, el('div.lab', null, name), el('div', null, `${n(x?.runs)} lượt chạy, đọc ${n(x?.in)} token (${x?.in ? Math.round(x.cached * 100 / x.in) : 0}% lấy từ bộ nhớ đệm), viết ${n(x?.out)} token`));
@@ -504,69 +553,546 @@
   };
 
   const words = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, waiting, talk, head, pane, sect, flip, clock, day, ago, plain: words, look: () => look(), draw: (f) => draw(f),
-    sent: (id) => { mineNow = mineNow.filter((m) => m.cid !== id); draw(); toEnd(); }, relist: () => { const [old, now] = [app.querySelector('.list .rows'), sl.list().at(-1)]; old?.replaceWith(now); } });
+
+  // ---- rights: who may ask the assistant for what, in which repositories ----
+  const listOf = (v) => (Array.isArray(v) ? v : String(v || '').split('\n')).map((s) => String(s ?? '').trim()).filter(Boolean);
+  const rt = () => S.rights && { repos: S.rights.repos || [], people: S.rights.people || [], lore: S.rights.lore || [], screen: !!S.rights.screen };
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  /** A switch shows what the owner chose until the computer says so, for a minute at most. */
+  const wants = {};
+  function want(k, real) {
+    const w = wants[k];
+    if (w && w.on !== !!real && Date.now() - w.at < 60000) return w.on;
+    delete wants[k];
+    return !!real;
+  }
+  async function switched(k, now, v) {
+    wants[k] = { on: !now, at: Date.now() };
+    draw();
+    if (!await tell(v)) { delete wants[k]; draw(); }
+  }
+  const sw = (name, sub, on, act, props) => el('button.flip', { type: 'button', role: 'switch', 'aria-checked': String(!!on), onclick: act, ...props },
+    el('span', null, sub ? [el('b', null, name), el('small', null, sub)] : name), el('i'));
+
+  const SWITCHES = [
+    ['talk', 'Tự trả lời', 'Chuyện thường, tiến độ, lịch hẹn. Tắt thì mọi câu trả lời chờ bạn.'],
+    ['code', 'Hỏi code, logic', 'Trợ lý đọc code rồi trả lời.'],
+    ['data', 'Tra data', 'Trợ lý soạn sẵn câu truy vấn chỉ đọc, bạn bấm một lần mới chạy.'],
+    ['bug', 'Báo bug việc làm chung', 'Bug trong việc bạn đang làm với người này: tự tìm, sửa ở nhánh riêng, gửi PR cho bạn duyệt.'],
+    ['work', 'Nhờ việc mới', 'Việc ngoài phần làm chung: cũng tự làm và gửi PR. Tắt thì hỏi bạn trước.'],
+    ['full', 'Toàn quyền như bạn', 'Merge, deploy, database vẫn hỏi bạn.'],
+  ];
+  const SAID = [['talk', 'tự trả lời'], ['code', 'hỏi code'], ['data', 'tra data'], ['bug', 'báo bug'], ['work', 'nhờ việc mới']];
+  const granted = (p) => p.full ? 'toàn quyền như bạn' : SAID.filter(([k]) => p[k]).map((x) => x[1]).join(', ') || 'chưa cho quyền nào';
+  const personOf = (name) => name ? rt()?.people.find((p) => words(p.name) === words(name)) || null : null;
+  const blank = (name) => ({ name, how: '', call_me: '', call_them: '', about: '', talk: true, code: true, data: false, bug: true, work: false, full: false, repos: [], pick: false });
+  function copyOf(p) {
+    const f = blank(String(p.name || ''));
+    for (const k of ['how', 'call_me', 'call_them', 'about']) f[k] = String(p[k] || '');
+    for (const [k] of SWITCHES) f[k] = !!p[k];
+    f.repos = listOf(p.repos);
+    f.pick = f.repos.length > 0;
+    return f;
+  }
+
+  /** "All" or a chosen few. An empty choice means all. */
+  function repoPick(f, key, legend, all, choices) {
+    const box = el('fieldset.pickrepo'), group = 'g' + uuid();
+    const paint = (again) => {
+      const chosen = f.pick || f[key].length > 0, names = [...new Set([...choices, ...f[key]])];
+      const one = (on, label, pick, i) => el('label.tick', null, el('input', { type: 'radio', name: group, checked: on, 'data-i': String(i), onchange: () => { pick(); paint(i); } }), label);
+      box.replaceChildren(el('legend', null, legend),
+        one(!chosen, all, () => { f.pick = false; f[key] = []; }, 0),
+        one(chosen, 'Chỉ những repo chọn', () => { f.pick = true; }, 1),
+        chosen ? names.length ? el('div.ticks', null, names.map((n) => el('label.tick', null,
+          el('input', { type: 'checkbox', checked: f[key].includes(n), onchange: (e) => { f[key] = e.target.checked ? [...f[key], n] : f[key].filter((x) => x !== n); } }),
+          el('span', null, n, choices.includes(n) ? '' : ' (đang tắt)')))) : el('p.pick', null, 'Chưa có repo nào để chọn.') : null);
+      if (again != null) box.querySelector(`input[data-i="${again}"]`)?.focus();
+    };
+    paint();
+    return box;
+  }
+
+  function personForm(f, fresh) {
+    const set = (k, p) => ({ 'data-k': 'p:' + k, value: f[k] ?? '', oninput: (e) => { f[k] = e.target.value; }, ...p });
+    const box = el('div.sws', { role: 'group', 'aria-label': 'Trợ lý được làm gì' });
+    const paint = (again) => {
+      box.replaceChildren(...SWITCHES.map(([k, name, sub]) => sw(name, sub, f[k] || (f.full && k !== 'full'), async () => {
+        if (k === 'full' && !f.full && !await sure(`Cho trợ lý toàn quyền với ${f.name.trim() || 'người này'}?`, 'Người này nhờ gì, trợ lý cũng tự làm bằng tên bạn như chính bạn làm. Merge, deploy, database vẫn hỏi bạn.', 'Cho toàn quyền')) return;
+        f[k] = !f[k];
+        paint(k);
+      }, { 'data-k': 'p:' + k, disabled: f.full && k !== 'full' })));
+      if (again) box.querySelector(`[data-k="p:${again}"]`)?.focus();
+    };
+    paint();
+    return [fresh ? field('Tên', el('input', set('name', { maxLength: 80, autocomplete: 'off' }))) : null,
+      field('Quan hệ', el('input', set('how', { list: 'hows', maxLength: 60, autocomplete: 'off' }))),
+      el('datalist', { id: 'hows' }, ['anh em', 'đồng nghiệp', 'sếp', 'khách'].map((v) => el('option', { value: v }))),
+      el('div.two', null, field('Tôi xưng', el('input', set('call_me', { maxLength: 30, placeholder: 'em' }))), field('Gọi họ là', el('input', set('call_them', { maxLength: 30, placeholder: 'anh' })))),
+      field('Ghi chú', el('textarea', set('about', { rows: 3, maxLength: 1000 }))),
+      box,
+      repoPick(f, 'repos', 'Được hỏi repo nào', 'Tất cả repo đang bật', rt()?.repos.filter((x) => x.on).map((x) => x.name) || []),
+      el('p.pick', null, 'Tắt quyền nào thì việc đó không mất, chỉ chờ bạn bấm.')];
+  }
+  function personWrong(f, fresh) {
+    const name = f.name.trim();
+    if (!name) return 'Người này chưa có tên.';
+    if (fresh && personOf(name)) return `Đã có ${name} trong danh sách.`;
+    if (f.pick && !f.repos.length) return 'Bạn chọn ít nhất một repo, hoặc chọn "Tất cả repo đang bật".';
+    return '';
+  }
+  function checkPerson(f, fresh) {
+    const no = personWrong(f, fresh);
+    if (no) toast(no);
+    return !no;
+  }
+  const savePerson = async (f) => !!await tell({ type: 'person_save', name: f.name.trim(), how: f.how.trim(), call_me: f.call_me.trim(), call_them: f.call_them.trim(), about: f.about.trim(),
+    talk: f.talk, code: f.code, data: f.data, bug: f.bug, work: f.work, full: f.full, repos: f.pick ? f.repos : [] });
+  /** The same form, over the card of somebody new. A toast would stand behind the dialog, so the word goes in it. */
+  async function askPerson(name) {
+    const old = personOf(name), f = old ? copyOf(old) : blank(name), why = el('p.say.bad', { role: 'alert' });
+    const ok = await dialog('Quyền cho ' + name, [personForm(f, false), why], 'Lưu', false, () => { why.textContent = personWrong(f, false); return !why.textContent; });
+    if (ok && await savePerson(f)) toast('Đã gửi tới máy tính');
+  }
+  /** One line under a private chat: what this person may ask for. */
+  function personLine(names) {
+    const p = on() && rt() && names.filter(Boolean).map(personOf).find(Boolean);
+    return p ? el('div.pline', null, el('span', null, cap(granted(p))), el('button.btn', { 'aria-label': 'Quyền của ' + p.name, onclick: () => open('rights', p.name) }, 'Quyền')) : null;
+  }
+
+  function repoPage(r) {
+    const rows = el('div.repos');
+    const fill = () => {
+      const q = words(ui.rq).trim();
+      const all = r.repos.filter((x) => !q || words(x.name).includes(q)).sort((a, b) => !!b.on - !!a.on || String(a.name).localeCompare(String(b.name), 'vi'));
+      rows.replaceChildren(...(all.length ? all.map((x) => {
+        const on = want('repo:' + x.name, x.on);
+        return el('div.rrow', null, sw(x.name, '', on, () => switched('repo:' + x.name, on, { type: 'repo', name: x.name, on: !on }), { 'data-k': 'repo:' + x.name }),
+          el('button.btn', { 'data-k': 'drop:' + x.name, 'aria-label': 'Bỏ repo ' + x.name, onclick: () => dropRepo(x.name) }, 'Bỏ'));
+      }) : [el('p.empty', null, r.repos.length ? 'Không thấy repo nào.' : 'Chưa có repo nào. Bấm "Thêm repo" để thêm.')]));
+    };
+    fill();
+    const find = el('input.find', { type: 'search', placeholder: 'Tìm repo', 'aria-label': 'Tìm repo', value: ui.rq || '', 'data-k': 'rq', oninput: (e) => { ui.rq = e.target.value; fill(); } });
+    return pane(head('Repo', 'Trợ lý chỉ đọc và sửa repo đang bật.', el('button.btn', { onclick: addRepo }, 'Thêm repo')), [find, rows]);
+  }
+  async function addRepo() {
+    // With the skills part: Explorer, several folders at once, and what each holds before it is added.
+    if (addons.skills?.addRepo) return addons.skills.addRepo();
+    const path = el('input', { placeholder: 'Ví dụ: D:\\code\\shop-web', autocomplete: 'off' }), why = el('p.say.bad', { role: 'alert' });
+    if (!await dialog('Thêm repo', [field('Đường dẫn thư mục trên máy tính', path), why], 'Thêm', false, () => { why.textContent = path.value.trim() ? '' : 'Bạn điền đường dẫn thư mục nhé.'; return !why.textContent; })) return;
+    if (await tell({ type: 'repo_add', path: path.value.trim() })) toast('Đã gửi tới máy tính');
+  }
+  async function dropRepo(name) {
+    if (await sure(`Bỏ repo ${name}?`, 'Repo này ra khỏi danh sách của trợ lý. Thư mục trên máy vẫn giữ nguyên.', 'Bỏ', true) && await tell({ type: 'repo_drop', name })) toast('Đã gửi tới máy tính');
+  }
+
+  // ---- what the assistant knows about talking and about code ----
+  const KINDS = { talk: 'Cách nói chuyện', code: 'Cách nghĩ về code' }, LORE_MAX = 20000;
+  function loreList(kind) {
+    const all = rt().lore.filter((l) => l.kind === kind);
+    return [el('div.sect', null, el('span', null, KINDS[kind]), el('button.link', { 'aria-label': 'Thêm vào ' + KINDS[kind].toLowerCase(), 'data-k': 'lore:new:' + kind, onclick: () => open('mind', 'lore:new:' + kind) }, 'Thêm')),
+      all.length ? all.map((l) => {
+        const k = 'lore:' + l.n, on = want(k, l.on), name = l.title || 'Chưa đặt tên';
+        return el('div.lore' + (on ? '' : '.off') + (ui.at.mind === k ? '.cur' : ''), null, el('b', null, name),
+          el('button.sw', { type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Dùng: ' + name, title: on ? 'Đang dùng' : 'Đang tắt', 'data-k': k + ':on', onclick: () => switched(k, on, { type: 'lore_on', n: l.n, on: !on }) }, el('i')),
+          el('span', null, String(l.text || '').split('\n').filter((s) => s.trim()).slice(0, 2).join('\n')),
+          el('div.row', null, el('button.link', { 'data-k': k, 'aria-label': 'Sửa: ' + name, onclick: () => open('mind', k) }, 'Sửa'), el('button.link.bad', { 'aria-label': 'Xoá: ' + name, onclick: () => dropLore(l) }, 'Xoá')));
+      }) : el('p.empty', null, kind === 'talk' ? 'Chưa có gì. Ví dụ: với khách thì xưng em, câu ngắn, không dùng emoji.' : 'Chưa có gì. Ví dụ: sửa ít nhất có thể, luôn thêm test.')];
+  }
+  function lorePage(at) {
+    const r = rt();
+    if (!r) return pane(head('Trí nhớ', ''), el('p.empty', null, 'Đang mở…'));
+    const fresh = at.startsWith('lore:new:'), old = fresh ? null : r.lore.find((l) => 'lore:' + l.n === at), kind = old?.kind || at.slice(9);
+    if (!KINDS[kind] || (!fresh && !old)) return pane(head('Trí nhớ', ''), el('p.empty', null, 'Không còn mục này.'));
+    const f = ui.edit?.lore === at ? ui.edit.v : (ui.edit = { lore: at, v: { title: old?.title || '', text: old?.text || '', scope: listOf(old?.scope) } }).v;
+    f.pick ??= f.scope.length > 0;
+    const id = 'n' + uuid(), count = el('span', { id });
+    const counted = () => { count.textContent = `${f.text.length.toLocaleString('vi-VN')} / ${LORE_MAX.toLocaleString('vi-VN')} ký tự`; };
+    counted();
+    return pane(head((old ? 'Sửa: ' : 'Thêm: ') + KINDS[kind].toLowerCase(), ''), el('div.card', null,
+      field('Tên', el('input', { 'data-k': 'lore-title', maxLength: 120, value: f.title, oninput: (e) => { f.title = e.target.value; } })),
+      el('div.field', null, el('div.split', null, el('label', { htmlFor: id + 't' }, 'Nội dung'), count),
+        el('textarea', { id: id + 't', 'data-k': 'lore-text', rows: 14, maxLength: LORE_MAX, 'aria-describedby': id, value: f.text, oninput: (e) => { f.text = e.target.value; counted(); } })),
+      kind === 'code' ? repoPick(f, 'scope', 'Áp dụng cho', 'Tất cả repo', r.repos.map((x) => x.name)) : null,
+      el('div.row', null, el('button.btn.go', { onclick: async () => {
+        if (!f.title.trim()) return toast('Mục này chưa có tên');
+        if (!f.text.trim()) return toast('Chưa có chữ nào');
+        if (kind === 'code' && f.pick && !f.scope.length) return toast('Bạn chọn ít nhất một repo, hoặc chọn "Tất cả repo"');
+        if (await tell({ type: 'lore_save', n: old ? old.n : 0, title: f.title.trim(), text: f.text.trim(), kind, scope: kind === 'code' && f.pick ? f.scope : [] })) { toast('Đã gửi tới máy tính'); open('mind', null); }
+      } }, 'Lưu'), old ? el('button.btn.bad', { onclick: () => dropLore(old) }, 'Xoá') : null)));
+  }
+  async function dropLore(l) {
+    if (!await sure(`Xoá "${l.title || 'mục này'}"?`, 'Trợ lý không dùng điều này nữa.', 'Xoá', true) || !await tell({ type: 'lore_drop', n: l.n })) return;
+    if (ui.tab === 'mind' && ui.at.mind === 'lore:' + l.n) open('mind', null);
+  }
+
+  // ---- the changed code of a task, in a column on the right ----
+  const autoSeen = new Set();
+  const codeSig = (n) => JSON.stringify(task(n) || null);
+  /** Opens or closes the column without touching the history. */
+  function codeState(n) {
+    if ((ui.code?.task ?? null) === (n ?? null)) return;
+    ui.code = n == null ? null : { task: n, top: 0, folds: {}, sig: '', v: null, err: '', busy: false, again: false, node: null };
+    if (n != null) codeLoad();
+  }
+  function codeOpen(n) {
+    if (!S.rights) return;
+    if (ui.code?.task === n && ui.tab === 'tasks' && ui.at.tasks === n) { ui.refocus = ['code-shut', 'code-back']; return draw(true); }
+    if (!(ui.tab === 'tasks' && ui.at.tasks === n)) { open('tasks', n); if (ui.code?.task === n) return; }
+    codeState(n);
+    // On a phone it is a page of its own, so Back closes it.
+    history.pushState({ tab: 'tasks', at: n, code: true }, '', '#tasks/' + n);
+    ui.refocus = ['code-shut', 'code-back'];
+    draw(true);
+  }
+  function codeShut() {
+    if (!ui.code) return;
+    ui.refocus = ['code:' + ui.code.task];
+    if (history.state?.code) return history.back();
+    codeState(null);
+    draw(true);
+  }
+  /** A task that waits for the owner to approve code shows it at once, the first time it is opened. */
+  function autoCode(n) {
+    const t = task(n);
+    if (!S.rights || !t?.has_code || !waits(t) || !t.buttons?.some((b) => b[0] === 'approve') || autoSeen.has(n) || ui.code?.task === n || !matchMedia('(min-width:1000px)').matches) return;
+    autoSeen.add(n);
+    codeOpen(n);
+  }
+  async function codeLoad() {
+    const c = ui.code;
+    if (!c) return;
+    if (c.busy) { c.again = true; return; }
+    c.busy = true; c.again = false; c.sig = codeSig(c.task);
+    let v = null, err = '';
+    try {
+      v = await call('ask', { what: 'code', task: c.task }, 40000);
+      if (v?.no) { err = String(v.no); v = null; }
+    } catch (e) { err = /^máy tính/.test(e.message) ? e.message : 'mất nối với máy tính'; }
+    c.busy = false;
+    if (ui.code !== c) return;
+    if (v) { c.v = v; c.err = ''; c.node = null; } else c.err = err;
+    if (c.again) return codeLoad();
+    draw();
+  }
+  function codeSide() {
+    const c = ui.code;
+    if (!c || ui.tab !== 'tasks' || ui.at.tasks !== c.task) return null;
+    const v = c.v, where = v ? [v.repo, v.branch].filter(Boolean).join(' · ') : '';
+    const h = el('div.head', null, el('div.row', null, el('button.back', { 'aria-label': 'Quay lại việc', 'data-k': 'code-back', onclick: codeShut }, '‹'), el('div', null, el('h1', null, 'Code đã sửa'), el('p', null, where || 'Việc #' + c.task))),
+      el('button.btn.shut', { 'aria-label': 'Đóng code', title: 'Đóng code', 'data-k': 'code-shut', onclick: codeShut }, '✕'));
+    const inner = v ? (c.node ||= codeView(c)) : el('div.col', null, c.err ? [el('p.say.bad', { role: 'alert' }, 'Chưa tải được code: ' + c.err), el('div.row', null, el('button.btn', { onclick: () => { c.err = ''; codeLoad(); draw(); } }, 'Thử lại'))]
+      : el('p.empty', { role: 'status' }, 'Đang tải code…'));
+    // The view is kept between drawings, so folds, and how far it was read, stay as they were.
+    const was = app.querySelector('.side>.body');
+    if (v && !c.err && was?.firstChild === c.node && was.childNodes.length === 1) return { key: 'code:' + c.task, code: true, kids: [h, was] };
+    const b = el('div.body', { onscroll: () => { if (c.node && c.node.parentNode === b) c.top = b.scrollTop; } }, v && c.err ? el('p.say.bad', { role: 'alert' }, 'Chưa tải lại được: ' + c.err) : null, inner);
+    return { key: 'code:' + c.task, code: true, kids: [h, b] };
+  }
+  function codeView(c) {
+    const v = c.v, files = (Array.isArray(v.files) ? v.files : []).filter((f) => f && f.path), n = (x) => Number(x) || 0;
+    const cut = v.cut ? el('p.say', null, 'Diff dài quá, phần còn lại xem trong PR.') : null;
+    if (!files.length) return el('div.col', null, el('p.empty', null, 'Chưa có thay đổi code.'), cut);
+    const count = (a, d) => [el('span.plus', null, '+' + a), ' ', el('span.minus', null, '−' + d)];
+    // A long file is drawn only once it is opened.
+    const blocks = files.map((f) => {
+      const big = n(f.add) + n(f.del) > 400;
+      const fill = () => { if (!d.dataset.drawn) { d.dataset.drawn = '1'; d.append(diffOf(f)); } };
+      const d = el('details.fd', { open: c.folds[f.path] ?? !big, ontoggle: () => { c.folds[f.path] = d.open; if (d.open) fill(); } },
+        el('summary', null, el('span.fp', null, f.path), ' ', el('span.cnt', null, count(n(f.add), n(f.del)), big ? ' · dài' : '')));
+      if (d.open) fill();
+      return { d, fill, f };
+    });
+    const go = ({ d, fill }) => { d.open = true; fill(); d.scrollIntoView({ block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); };
+    return el('div.col.cview', null,
+      el('p', null, `${files.length} file · `, count(files.reduce((s, f) => s + n(f.add), 0), files.reduce((s, f) => s + n(f.del), 0))),
+      el('nav.files', { 'aria-label': 'Các file đã sửa' }, blocks.map((x) => el('button.fl', { type: 'button', onclick: () => go(x) }, el('span.fp', null, x.f.path), el('span.cnt', null, count(n(x.f.add), n(x.f.del)))))),
+      blocks.map((x) => x.d), cut);
+  }
+  /** A unified diff, as a table: old and new line numbers, the sign, the line. */
+  function diffOf(f) {
+    const text = String(f.diff || '').replace(/\r/g, '').replace(/\n$/, ''), rows = [];
+    const line = (cls, x, y, sign, s) => el('tr' + cls, null, el('td.ln', null, String(x)), el('td.ln', null, String(y)), el('td.sg', null, sign), el('td.tx', null, s));
+    let a = 0, b = 0, began = false;
+    for (const l of text ? text.split('\n') : []) {
+      const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+      if (h) { a = +h[1]; b = +h[2]; began = true; rows.push(el('tr.hunk', null, el('td', { colSpan: 4 }, l))); continue; }
+      if (!began) continue; // diff --git, index, --- and +++
+      if (l[0] === '+') rows.push(line('.add', '', b++, '+', l.slice(1)));
+      else if (l[0] === '-') rows.push(line('.del', a++, '', '−', l.slice(1)));
+      else if (l[0] === '\\') rows.push(el('tr.hunk', null, el('td', { colSpan: 4 }, l)));
+      else rows.push(line('', a++, b++, '', l.slice(1)));
+    }
+    if (!rows.length) return text ? el('pre', null, text) : el('p.empty', null, 'Không có dòng nào để xem: file nhị phân, hoặc chỉ đổi tên.');
+    return el('div.diff', { tabIndex: 0, role: 'region', 'aria-label': 'Diff của ' + f.path }, el('table.dt', null, el('tbody', null, rows)));
+  }
+  // Parts made below, used by Slack's drawing once they are there.
+  const addons = {};
+  let hd = null, lk = null, nw = null, bv = null, newsBanner = null, placed = '';
+  const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, waiting, talk, flip, clock, day, ago, rich, plain: words, draw: (f) => draw(f), who: personLine, store: vault,
+    feed: () => feed, huddle: (chat) => hd?.button(chat), parts: () => Object.values(addons), part: (k) => addons[k], look: () => lk, news: () => nw,
+    on, claude: () => claudeKit, assistant: () => { if (!bv) return false; bv.open(); return true; },
+    tabs: () => tabs().map(([k]) => k), status: () => ({ needs: needs().length, update: fresh.update, lost, ready, version: S.settings.version || '' }),
+    forget: inApp ? null : async () => { if (await sure('Quên trình duyệt này?', 'Muốn vào lại thì cần link mới từ app RSP trên máy tính.', 'Quên', true)) { vault.removeItem('dd-key'); localStorage.removeItem('dd-seen'); location.reload(); } } });
 
   // ---- the app's own window, when this page is shown there ----
   const fresh = { update: '' };
-  if (window.RSP) {
-    window.RSP.go = (to) => { const [tab, at] = to.split('/'); open(tab, tab === 'tasks' ? Number(at) : decodeURIComponent(at)); };
+  if (inApp) {
+    window.RSP.go = (to) => { const [tab, at] = to.split('/'); open(tab, at == null ? null : tab === 'tasks' ? Number(at) : decodeURIComponent(at)); };
     window.RSP.news = (v) => { fresh.update = v; draw(); };
     window.RSP.ask('hello');
   }
 
+  // ---- calls: huddle.js is in this same script, before this file ----
+  const bubbleOnly = window.RSP?.bubble === true && typeof window.bubbleView === 'function';
+  if (!bubbleOnly && typeof window.huddleView === 'function') {
+    hd = window.huddleView({ el, call, toast, sure, panel: false, draw: () => draw(), me: () => sl.K.me, name: (id) => sl.K.people.get(id)?.name || 'Ai đó', chat: (id) => sl.K.chats.get(id), go: (chat) => open('slack', chat) });
+    // Outside #app, so no redraw ever cuts the sound or the shared screen.
+    document.body.append(hd.bar(), hd.incoming());
+  }
+
+  // ---- the parts of others: the bubble, the look, the news. Each is called as L-CONTRACT.txt says ----
+  let codePlace = { repo: '', file: '' };
+  function place() {
+    const tab = ui.tab, at = ui.at[tab], K = sl.K;
+    const chat = tab === 'slack' && K.on && K.chats.has(K.cur) ? K.cur : null, c = chat ? K.chats.get(chat) : null;
+    const title = c ? (c.kind === 'dm' || c.kind === 'group' ? c.name : '#' + c.name)
+      : tab === 'tasks' && typeof at === 'number' ? task(at)?.title || 'Việc #' + at : tab === 'code' ? codePlace.file || codePlace.repo || 'Code' : TABS.find((t) => t[0] === tab)?.[1] || '';
+    return { tab, title, chat, repo: tab === 'code' ? codePlace.repo || null : null, file: tab === 'code' ? codePlace.file || null : null };
+  }
+  const placeWords = (p) => `(Tôi đang ở ${TABS.find((t) => t[0] === p.tab)?.[1] || p.tab}${p.title ? ': ' + p.title : ''}${p.repo ? ' · repo ' + p.repo : ''}${p.file ? ' · file ' + p.file : ''}.)`;
+  const taskOf = (n) => n && typeof n === 'object' ? n : task(Number(n)) || null;
+  const forOthers = {
+    el, call, toast, sure,
+    // What an element takes: lists laid flat, nothing for null.
+    kids: (...a) => a.flat(9).filter((k) => k != null && k !== false && k !== ''),
+    ask: (what, v) => window.RSP?.ask?.(what, v),
+    state: () => ({ ...S, feed, ready, lost }),
+    send: (text, where) => {
+      const said = String(text || '').trim();
+      if (!said) return Promise.resolve(null);
+      const at = where == null ? '' : typeof where === 'string' ? `(Tôi đang ở: ${where})` : placeWords(where);
+      return tell({ type: 'text', text: at ? said + '\n' + at : said, id: uuid() });
+    },
+    act: (n, action, text) => {
+      const t = taskOf(n);
+      if (!t) return;
+      if (action === 'send' && text != null) { ui.edit = { task: t.task, text: String(text) }; return sendEdited(t); }
+      return choose(t, action);
+    },
+    card: (n) => { const t = taskOf(n); return t ? cardOf(t) : null; },
+    place,
+    go: (tab, at) => open(tab, at),
+    on, tell, dialog, field, rich, composer, choose, draw: (f) => draw(f), slack: () => sl, part: (k) => addons[k], day, ago, clock,
+  };
+  /** The bubble is made the first time the assistant is open, so nothing of it is there before. */
+  function startBubble() {
+    if (bv || !on() || typeof window.bubbleView !== 'function') return;
+    bv = window.bubbleView(forOthers);
+    if (bubbleOnly) { app.replaceChildren(); bv.talk.classList.add('rsp-whole'); document.body.append(bv.talk); app.hidden = true; } else document.body.append(bv.root);
+    placed = '';
+  }
+  /** Made once, just before the first drawing, when everything they may call is in place. */
+  function startParts() {
+    if (typeof window.lookView === 'function') lk = window.lookView(forOthers);
+    for (const [k, f] of Object.entries({ skills: window.skillsView, brains: window.brainsView, suggest: window.suggestView, jobs: window.jobsView, aide: window.aideView, devices: window.devicesView, twins: window.twinsView })) if (f) addons[k] = f(forOthers) || {};
+    if (typeof window.newsView === 'function') {
+      nw = window.newsView(forOthers);
+      const pill = nw?.pill?.();
+      if (pill) sl.addPill(pill);
+      newsBanner = nw?.banner?.() || null;
+    }
+    lk?.start?.();
+  }
+
+  // ---- connecting Claude: the questions of the page, and what changes when the state does ----
+  const GATE_WORDS = { missing: 'Chưa thấy Claude Code trên máy', out: 'Claude Code chưa đăng nhập' };
+  /** Takes in {state, why} from the computer. Opening shows the parts at once; the first time, a word of welcome. */
+  function setGate(c) {
+    if (!c || typeof c.state !== 'string') return;
+    const was = gate.state, wasOn = on(), wasWhy = gate.why;
+    gate.state = c.state; gate.why = String(c.why || '');
+    if (was === gate.state) { if (wasWhy !== gate.why) claudeKit.paint(); return; }
+    if (wasOn !== on()) {
+      if (!on() && !allowed(ui.tab)) { ui.tab = 'slack'; ui.at.slack = null; history.replaceState({ tab: 'slack', at: null }, '', '#slack'); }
+      sl.gateChanged();
+      startBubble();
+      stamp = ''; placed = '';
+    }
+    claudeKit.paint();
+    if (was && was !== 'ready' && was !== 'lost' && gate.state === 'ready' && localStorage.getItem('dd-claude-hi') !== '1') welcome();
+    if (ready) draw(true);
+  }
+  function welcome() {
+    localStorage.setItem('dd-claude-hi', '1');
+    const h = el('h2', { id: 'wh' + uuid() }, 'Trợ lý đã sẵn sàng');
+    const d = el('dialog.welcome', { 'aria-labelledby': h.id }, h,
+      el('ul.hints', null,
+        el('li', null, 'Bấm 🤖 trong ô soạn tin, hoặc Ctrl+J, để dặn trợ lý về chat đang mở.'),
+        el('li', null, 'Rê chuột vào một tin rồi bấm "🤖 Giao việc".'),
+        el('li', null, 'Việc cần bạn quyết nằm ở mục Việc bên trái.')),
+      el('div.row', null, el('button.btn.go', { type: 'button', onclick: () => d.close() }, 'Bắt đầu')));
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  }
+  /** What the settings section "Trợ lý" and the banner use. `say` is the last word to show there. */
+  const claudeKit = {
+    state: () => ({ ...gate }),
+    say: '',
+    painters: new Set(),
+    paint() { for (const f of [...this.painters]) f(); if (gate.state === 'lost' && ready) draw(); },
+    async ask(what, v = {}) {
+      try { return await call('ask', { what, ...v }, 40000); } catch (e) { return { no: e.closed ? 'link này hết hiệu lực' : 'mất nối với máy tính' }; }
+    },
+    async look() {
+      claudeKit.say = 'Đang kiểm tra…'; claudeKit.paint();
+      const r = await claudeKit.ask('claude_look');
+      claudeKit.say = r?.no ? 'Chưa kiểm tra được: ' + r.no : r?.state === 'ready' ? 'Đã kết nối Claude.' : r?.why || '';
+      setGate(r?.no ? null : r); claudeKit.paint();
+    },
+    async signin() {
+      claudeKit.say = 'Đang mở…'; claudeKit.paint();
+      const r = await claudeKit.ask('claude_signin');
+      const missing = !!r?.no && (r.no.includes(GATE_WORDS.missing) || /không tìm thấy|not found|chưa thấy/i.test(r.no) || gate.why === GATE_WORDS.missing);
+      if (r?.no) {
+        // In the app's own window, a Claude Code that is not there can be put on the computer from here.
+        if (missing && inApp) { window.RSP.ask('get', 'claude'); claudeKit.say = 'Đang cài Claude Code trên máy. Xong rồi bấm "Kết nối Claude" lần nữa.'; }
+        else claudeKit.say = missing ? 'Chưa thấy Claude Code trên máy. Cài Claude Code rồi bấm "Kiểm tra lại".' : 'Chưa mở được: ' + r.no;
+      } else {
+        claudeKit.say = 'Đã mở cửa sổ đăng nhập Claude trên máy tính. Đăng nhập bằng tài khoản Claude của bạn, xong là trợ lý tự mở.';
+        setGate(r);
+      }
+      claudeKit.paint();
+    },
+    async use(want) {
+      if (!want && !await sure('Tắt trợ lý?', 'Trợ lý ngừng đọc tin và ngừng làm việc. Không mất gì: việc, trí nhớ và cài đặt vẫn giữ nguyên, bật lại là dùng tiếp.', 'Tắt trợ lý')) return claudeKit.paint();
+      const r = await claudeKit.ask('claude_use', { on: !!want });
+      claudeKit.say = r?.no ? 'Chưa đổi được: ' + r.no : '';
+      if (!r?.no) setGate(r);
+      claudeKit.paint();
+    },
+  };
+  /** After each change of place the bubble hears of it. */
+  function moved() {
+    if (!bv) return;
+    const p = place(), k = JSON.stringify(p);
+    if (k === placed) return;
+    placed = k;
+    try { bv.moved(); } catch (e) { console.error(e); }
+  }
+  // The code page in its frame says where it is. Only that frame, from this origin, is heard.
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !codeFrame || e.source !== codeFrame.contentWindow) return;
+    const d = e.data;
+    if (!d || d.rsp !== 'place') return;
+    codePlace = { repo: typeof d.repo === 'string' ? d.repo.slice(0, 200) : '', file: typeof d.file === 'string' ? d.file.slice(0, 1000) : '' };
+    moved();
+  });
+
   // ---- drawing. Nothing is drawn anew under a finger, or the click would be lost ----
-  let down = 0, due = false, forced = false, stamp = '', settled = false;
+  let down = 0, due = false, forced = false, stamp = '', settled = false, codeFrame = null;
   addEventListener('pointerdown', () => { down = Date.now(); }, true);
   for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = 0; if (due) draw(); }, 30), true);
+  /** With the bubble alone in the window nothing else is drawn; else the page, and then the bubble hears where the owner is. */
   function draw(force) {
+    if (!bubbleOnly) paint(force);
+    else if (!bv && ready) app.replaceChildren(el('div.lock', null, el('h1', null, 'RSP'), el('p', null, 'Trợ lý chưa bật trên máy này.')));
+    moved();
+  }
+  function paint(force) {
     forced ||= !!force;
     if (down && Date.now() - down < 1500 && !force) { due = true; setTimeout(() => { if (due) draw(); }, 1600); return; }
     due = false;
     if (!ready && !lost) return app.replaceChildren(el('div.lock', null, el('h1', null, 'RSP'), el('p', null, 'Đang nối với máy tính…')));
-    const at = ui.at[ui.tab], now = ui.tab + '/' + at, same = now === stamp;
-    const n = needs().length, news = sl.K.on ? sl.news() : S.chats.filter(unread).length;
-    const [old, body] = [app.querySelector('.list'), app.querySelector('.body')];
+    if (ui.tab === 'rights' && !S.rights) ui.tab = 'tasks';
+    if (!allowed(ui.tab)) { ui.tab = 'slack'; ui.at.slack = null; history.replaceState({ tab: 'slack', at: null }, '', '#slack'); }
+    // Closed, the title counts only what is unread in Slack.
+    const at = ui.at[ui.tab], now = ui.tab + '/' + at, n = on() ? needs().length : sl.news();
+    // One frame: the top bar and the rail stay, the rest is Slack, the code page, or a part of the assistant.
+    let shell = app.querySelector('.shell');
+    if (!shell) { shell = el('div.shell'); app.replaceChildren(shell); }
+    if (!shell.contains(sl.rail)) shell.append(sl.top, sl.rail);
+    // The words at the top: the lost line, and the news part's banner, in one place of the grid.
+    let notes = shell.querySelector(':scope>.notes');
+    if (!notes) { notes = el('div.notes'); shell.prepend(notes); }
+    notes.querySelector(':scope>.note')?.remove();
+    notes.querySelector(':scope>.cgone')?.remove();
+    const note = lost ? el('div.note', { role: 'alert' }, lost) : S.settings.locked ? el('div.note', null, 'Máy tính đang khoá: tin Slack và thao tác màn hình chờ tới khi mở khoá.') : null;
+    if (note) notes.prepend(note);
+    // Claude went away: everything stays, and one line says so with a way back.
+    if (gate.state === 'lost') notes.append(el('div.cgone', { role: 'status' }, el('span', null, 'Claude mất kết nối, trợ lý đang nghỉ.'),
+      el('button.btn.go', { type: 'button', onclick: () => claudeKit.signin() }, 'Kết nối lại'), claudeKit.say ? el('span.dim', null, claudeKit.say) : null));
+    if (newsBanner && newsBanner.parentNode !== notes) notes.append(newsBanner);
+    const mode = ui.tab === 'slack' && sl.K.on ? 'slack' : ui.tab === 'code' ? 'code' : 'aide';
+    if (shell.dataset.mode !== mode) {
+      for (const c of [...shell.children]) if (c !== sl.top && c !== sl.rail && c !== notes && c !== codeFrame) c.remove();
+      shell.dataset.mode = mode; stamp = '';
+    }
+    if (codeFrame) codeFrame.hidden = mode !== 'code';
+    shell.classList.toggle('sl', mode === 'slack');
+    document.title = (n ? `(${n}) ` : '') + 'RSP';
+    if (mode === 'slack') {
+      if (!shell.contains(sl.bar)) shell.append(sl.bar, sl.mid, sl.aside);
+      const r = sl.paint(at);
+      shell.classList.toggle('open', r.open); shell.classList.toggle('three', r.side); shell.classList.remove('code');
+      stamp = now; forced = false;
+      return;
+    }
+    sl.railPaint();
+    if (mode === 'code') {
+      // Made when first opened and kept, so what was open in it stays.
+      codeFrame ||= el('iframe.code-frame', { src: 'code#' + secret, title: 'Code' });
+      if (!shell.contains(codeFrame)) shell.append(codeFrame);
+      codeFrame.hidden = false;
+      shell.classList.add('open'); shell.classList.remove('three', 'code');
+      stamp = now; forced = false;
+      return;
+    }
+    const same = now === stamp;
+    if (ui.code && !ui.code.busy && ui.code.sig !== codeSig(ui.code.task)) codeLoad();
+    const [old, body] = [shell.querySelector(':scope>.list'), shell.querySelector('.main .body')];
     const [listTop, bodyTop] = [stamp.split('/')[0] === ui.tab ? old?.scrollTop ?? 0 : 0, body?.scrollTop ?? 0];
     const chatty = ui.tab === 'slack' || ui.tab === 'claude' || at === 'assistant' || at == null;
     const stick = chatty && (!same || !settled || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 60);
     const typing = document.activeElement?.matches?.('input,textarea,select') ? document.activeElement : null;
-    const note = lost ? el('div.note', { role: 'alert' }, lost) : S.settings.locked ? el('div.note', null, 'Máy tính đang khoá: tin Slack và thao tác màn hình chờ tới khi mở khoá.') : null;
-    const nav = el('nav.nav', { 'aria-label': 'Các mục' }, el('div.brand', null, 'RSP'), TABS.map(([k, name]) => el('button', { 'aria-current': ui.tab === k ? 'page' : null, 'data-k': 'tab:' + k, onclick: () => open(k, null) }, name, k === 'tasks' && n ? el('span.badge', null, String(n)) : k === 'slack' && news ? el('span.badge', null, String(news)) : null)),
-      el('div.foot', null, el('div', null, el('span.dot' + (lost ? '.off' : '')), lost ? 'Mất nối' : 'Đang nối · ' + (S.settings.version || '')),
-        fresh.update ? el('button.btn.go', { onclick: () => window.RSP.ask('update') }, fresh.update) : null,
-        !window.RSP && 'Notification' in window && Notification.permission === 'default' ? el('button.link', { onclick: async () => { await Notification.requestPermission(); draw(); } }, 'Bật thông báo') : null,
-        window.RSP ? null : el('button.link', { onclick: async () => { if (await sure('Quên trình duyệt này?', 'Muốn vào lại thì cần link mới từ trợ lý.', 'Quên', true)) { vault.removeItem('dd-key'); localStorage.removeItem('dd-seen'); location.reload(); } } }, 'Quên trình duyệt này')));
     const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'), flip('Tự sửa code', S.settings.autopilot, 'autopilot', 'Ai nhờ sửa lỗi thì trợ lý tự sửa trên nhánh riêng rồi báo kết quả. Đẩy lên server vẫn chờ bạn bấm.'),
       flip('Tự trả lời chat riêng', S.settings.auto_all, 'auto_all', 'Ai nhắn riêng cho bạn cũng được trả lời ngay bằng tên bạn, không hỏi lại.')] : null);
     const kids = MAINS[ui.tab](at).flat(9).filter(Boolean);
-    const extra = ui.tab === 'slack' ? sl.side(at) : null, was = app.querySelector('.side');
-    const shell = app.querySelector('.shell'), foot = app.querySelector('.composer'), focused = document.activeElement?.dataset?.k;
-    if (same && !forced && shell && !!foot === kids.some((k) => k.matches('.composer')) && was?.dataset.of === extra?.key) {
+    const extra = ui.tab === 'tasks' ? codeSide() : null, was = shell.querySelector(':scope>.side');
+    const foot = shell.querySelector('.main .composer'), focused = document.activeElement?.dataset?.k;
+    if (same && !forced && old && body && !!foot === kids.some((k) => k.matches('.composer')) && was?.dataset.of === extra?.key) {
       // The box being typed in stays the very same one: a new one would break off a word that is being composed.
-      shell.querySelector('.note')?.remove();
-      if (note) shell.prepend(note);
-      shell.querySelector('.nav').replaceWith(nav);
       // The same goes for the search box above the list.
       if (typing && old.contains(typing) && list.querySelector('.rows')) old.querySelector('.rows')?.replaceWith(list.querySelector('.rows')); else old.replaceWith(list);
       if (extra) {
         const [h, b] = [was.querySelector('.head'), was.querySelector('.body')], at = b.scrollTop, low = b.scrollHeight - at - b.clientHeight < 60;
-        if (!typing || !b.contains(typing)) { h.replaceWith(extra.kids[0]); b.replaceWith(extra.kids[1]); extra.kids[1].scrollTop = low && !extra.key.endsWith(':ai') ? extra.kids[1].scrollHeight : at; }
+        if (!typing || !b.contains(typing)) { h.replaceWith(extra.kids[0]); if (b !== extra.kids[1]) { b.replaceWith(extra.kids[1]); extra.kids[1].scrollTop = low && !extra.code ? extra.kids[1].scrollHeight : at; } }
       }
       if (!typing || !body.contains(typing)) { shell.querySelector('.main>.head').replaceWith(kids[0]); body.replaceWith(kids[1]); }
     } else {
-      app.replaceChildren(el('div.shell' + (at != null ? '.open' : ''), null, note, nav, list, el('main.main', null, kids), extra ? el('aside.side', { 'data-of': extra.key }, extra.kids) : null));
-      app.querySelector('.shell').classList.toggle('three', !!extra);
+      for (const c of shell.querySelectorAll(':scope>:is(.list,.main,.side)')) c.remove();
+      shell.append(list, el('main.main', null, kids));
+      if (extra) shell.append(el('aside.side', { 'data-of': extra.key }, extra.kids));
     }
-    (list.isConnected ? list : app.querySelector('.list')).scrollTop = listTop;
-    const b = app.querySelector('.body');
-    b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : 0;
+    shell.classList.toggle('open', at != null);
+    shell.classList.toggle('three', !!extra);
+    shell.classList.toggle('code', !!extra?.code);
+    (list.isConnected ? list : shell.querySelector(':scope>.list')).scrollTop = listTop;
+    const b = shell.querySelector('.main .body');
+    if (b) b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : 0;
     if (focused && same && !(typing && typing.isConnected)) [...app.querySelectorAll('[data-k]')].find((x) => x.dataset.k === focused)?.focus({ preventScroll: true });
+    if (extra?.code) { const cb = app.querySelector('.side>.body'); if (cb) cb.scrollTop = ui.code.top; }
+    if (ui.refocus) {
+      // The first of these that can be seen: a phone shows "back" where a wide screen shows "close".
+      const all = [...app.querySelectorAll('[data-k]')], k = ui.refocus.map((r) => all.find((x) => x.dataset.k === r && x.getClientRects().length)).find(Boolean);
+      ui.refocus = null;
+      k?.focus({ preventScroll: true });
+    }
     // A conversation is shown from its end once it is there.
     settled = !chatty || !!opened || at === 'assistant' || at == null;
     stamp = now;
     forced = false;
-    document.title = (n ? `(${n}) ` : '') + 'RSP';
   }
   const toEnd = () => { const b = app.querySelector('.body'); if (b) b.scrollTop = b.scrollHeight; };
 
@@ -577,8 +1103,8 @@
       const k = t.task + ':' + t.rev;
       if (rung.has(k)) continue;
       rung.add(k);
-      if (window.RSP && !first && !t.again && !(document.hasFocus() && !document.hidden)) { window.RSP.told({ title: calm(t.heading), body: t.title, to: 'tasks/' + t.task }); continue; }
-      if (window.RSP || first || !document.hidden || t.again || !('Notification' in window) || Notification.permission !== 'granted') continue;
+      if (inApp && !first && !t.again && !(document.hasFocus() && !document.hidden)) { window.RSP.told?.({ title: calm(t.heading), body: t.title, to: 'tasks/' + t.task }); continue; }
+      if (inApp || first || !document.hidden || t.again || !('Notification' in window) || Notification.permission !== 'granted') continue;
       try {
         const n = new Notification(calm(t.heading), { body: t.title, tag: 'task' + t.task });
         n.onclick = () => { focus(); open('tasks', t.task); n.close(); };
@@ -589,7 +1115,7 @@
   function ended() {
     vault.removeItem('dd-key');
     stopped = true;
-    closed('Link này hết hiệu lực', 'Trợ lý đã đổi khoá, tắt bản web, hoặc đã khởi động lại.');
+    closed('Link này hết hiệu lực', 'Máy tính đã đổi khoá, tắt bản web, hoặc đã khởi động lại.');
   }
 
   // ---- news ----
@@ -607,17 +1133,23 @@
         feed = [...feed, ...v.feed.filter((x) => !known.has(x.n))].slice(-3000);
         last = v.last;
         mineNow = mineNow.filter((m) => !feed.some((x) => x.cid === m.cid));
+        // Whether Claude is connected comes with every answer. It is taken in before anything is drawn.
+        setGate(v.claude || S.settings?.claude);
+        S.twin = v.twin || null;
         const back = !!lost;
         ready = true; lost = ''; wait = 1000; misses = 0;
-        if (first || back) sl.load().then(() => { if (ui.tab === 'slack') look(); }, () => {});
-        else sl.take(v.slack);
+        if (bubbleOnly) { /* the bubble alone needs no Slack of its own */ }
+        else if (first || back) sl.load().then(() => { hd?.load([...sl.K.chats.keys()]); if (ui.tab === 'slack') look(); }, () => {});
+        else { hd?.take(v.slack); sl.take(v.slack); }
         if (first || back || v.slack || v.feed.length || Object.keys(v.parts).length) {
           for (const x of v.feed) if (!first && x.type === 'agenda_fail') toast('Chưa lưu được lịch: ' + x.error);
           ring(first);
           const at = ui.at[ui.tab];
           if ((ui.tab === 'slack' && at && v.parts.chats) || (ui.tab === 'tasks' && typeof at === 'number' && task(at)?.status === 'closed' && v.parts.tasks) || (ui.tab === 'claude' && v.feed.some((x) => x.sid)) || first || back) look();
           draw(first);
+          if (first && ui.tab === 'tasks' && typeof ui.at.tasks === 'number') autoCode(ui.at.tasks);
         }
+        if (bv) try { bv.take(); } catch (e) { console.error(e); }
       } catch (e) {
         // One 404 may also be the tunnel's own, just after a change of network.
         if (e.closed && ++misses >= 3) return ended();
@@ -628,14 +1160,15 @@
     }
   }
   // Loading the page again stays where it was.
-  const [, tab, place] = location.hash.match(/^#([a-z]+)(?:\/(.+))?$/) || [];
+  const [, tab, spot0] = location.hash.match(/^#([a-z]+)(?:\/(.+))?$/) || [];
   if (TABS.some(([k]) => k === tab)) {
     let at = null;
-    try { at = place == null ? null : decodeURIComponent(place); } catch { /* a broken address opens the list */ }
+    try { at = spot0 == null ? null : decodeURIComponent(spot0); } catch { /* a broken address opens the list */ }
     ui.tab = tab;
     ui.at[tab] = tab === 'tasks' && /^\d+$/.test(at ?? '') ? Number(at) : at;
   }
   history.replaceState({ tab: ui.tab, at: ui.at[ui.tab] }, '', ui.tab === 'tasks' && ui.at.tasks == null ? location.pathname : location.hash);
+  startParts();
   draw();
   run();
 })();

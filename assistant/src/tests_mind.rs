@@ -228,7 +228,12 @@ async fn the_story_keeps_orders_and_says_nothing_twice() {
 async fn prompts_got_smaller() {
     let r = rig("fix").await;
     let root = r.tmp.path().join("root");
-    for i in 0..30 { std::fs::create_dir_all(root.join(format!("khach-hang/module-{i:02}/.git"))).unwrap(); }
+    for i in 0..30 {
+        let module = format!("khach-hang/module-{i:02}");
+        std::fs::create_dir_all(root.join(&module).join(".git")).unwrap();
+        // Found later than the first start, so off until the owner switches it on.
+        r.app.db().put_repo(&module, &root.join(&module), true).unwrap();
+    }
     let people = ["Trọng", "Ny", "Mai", "Hùng", "Phúc", "Thảo", "Quân", "Vy", "Khoa", "Linh"];
     let topics = ["in phiếu xuất kho bị lệch cột mã vạch", "báo cáo tồn kho tính sai số lượng", "đăng nhập chậm trên máy quét", "đồng bộ đơn hàng từ SAP bị trùng", "màn hình kiểm kê không lưu ghi chú"];
     {

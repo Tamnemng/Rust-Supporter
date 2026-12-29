@@ -1,21 +1,51 @@
 mod agenda;
+mod brains;
+#[cfg(test)]
+mod tests_brains;
+mod devices;
+#[cfg(test)]
+mod tests_devices;
+mod jobs;
+#[cfg(test)]
+mod tests_jobs;
+mod skills;
+#[cfg(test)]
+mod tests_skills;
+mod suggest;
+#[cfg(test)]
+mod tests_suggest;
 mod claude;
 mod config;
 mod confirm;
 mod flow;
 mod full;
+mod gate;
+#[cfg(test)]
+mod tests_gate;
 mod helpers;
 mod home;
+mod huddle;
+#[cfg(test)]
+mod tests_huddle;
 mod job;
 mod learn;
+mod line;
+#[cfg(test)]
+mod tests_line;
 mod log;
 mod outbox;
 mod phone;
+mod remote;
+mod rights;
+#[cfg(test)]
+mod tests_rights;
+#[cfg(test)]
+mod tests_remote;
 mod sender;
 mod sessions;
 mod setup;
 mod slack;
-mod enter;
+mod slack_more;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -38,10 +68,18 @@ mod tests_same;
 #[cfg(test)]
 mod tests_chat;
 #[cfg(test)]
+mod tests_demo;
+#[cfg(test)]
 mod tests_owed;
 mod toasts;
+mod twins;
+#[cfg(test)]
+mod tests_twins;
 mod hands;
 mod usage;
+mod desk;
+#[cfg(test)]
+mod tests_desk;
 mod web;
 #[cfg(test)]
 mod tests_web;
@@ -51,6 +89,8 @@ mod tests_hands;
 mod tests_full;
 #[cfg(test)]
 mod tests_slack;
+#[cfg(test)]
+mod tests_slack_more;
 
 use anyhow::{Context, Result, bail};
 use config::Config;
@@ -66,6 +106,7 @@ const HELP: &str = "deskdive-assistant <lệnh>
   doctor           xem máy còn thiếu gì, không gửi gì, không sửa gì
   pair             hiện mã QR để ghép điện thoại (pair new = đổi khoá, bỏ máy cũ)
   web              mở bản web trên máy này và hiện link (web new = đổi khoá, web off = tắt)
+  web code         in mã để máy khác điều khiển máy này (web join = dán mã của máy khác, web leave = thôi)
   slack            nối thẳng với Slack: mở cửa sổ để bạn đăng nhập (slack off = thôi nối)
   check            kiểm tra quyền đọc thông báo, Claude, repo và gửi thử tới điện thoại
   try <nội dung>   thử phân tích một tin nhắn, không sửa gì
@@ -132,22 +173,60 @@ fn keep_slack(c: Option<&slack::Creds>) -> Result<()> {
 }
 
 /// Opens the browser version on this computer, or changes who can.
-fn web_page(what: Option<&str>) -> Result<()> {
+async fn web_page(what: Option<&str>) -> Result<()> {
+    let db = || -> Result<store::Db> { store::Db::open(&data_dir()?.join("assistant.db")) };
     match what {
         Some("off") => {
             let gone = matches!(web_entry()?.delete_credential(), Ok(()));
+            // Codes for other computers held the old key, so they open nothing any more.
+            db()?.set_meta("others", "")?;
             println!("{}", if gone { "Đã tắt bản web. Mọi link cũ hết tác dụng sau vài giây." } else { "Bản web đang tắt sẵn rồi." });
             return Ok(());
         }
-        Some("new") => { new_web_key()?; }
-        None | Some("link") => {}
-        _ => bail!("dùng: web [new|off]"),
+        Some("new") => {
+            new_web_key()?;
+            db()?.set_meta("others", "")?;
+        }
+        Some("code") => {
+            let key = match web_key() { Some(k) => k, None => new_web_key()? };
+            let relay = Config::load(&config_path()?)?.relay.trim_end_matches('/').to_string();
+            db()?.set_meta("others", "1")?;
+            println!("{}", remote::Code { key, relay }.text());
+            return Ok(());
+        }
+        Some("join") => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::Read::take(std::io::stdin(), 4097), &mut text)?;
+            if text.len() > 4096 {
+                bail!("mã quá dài");
+            }
+            remote::join(&text).await?;
+            println!("{{\"ok\":true}}");
+            return Ok(());
+        }
+        Some("leave") => {
+            let gone = remote::leave()?;
+            println!("{}", if gone { "Máy này đã thôi điều khiển máy kia." } else { "Máy này đang không điều khiển máy nào." });
+            return Ok(());
+        }
+        None | Some("link") => {
+            if let Some(there) = remote::link().await? {
+                if what == Some("link") {
+                    println!("{there}");
+                } else {
+                    println!("Máy kia:\n{there}");
+                    open(&there);
+                }
+                return Ok(());
+            }
+        }
+        _ => bail!("dùng: web [new|off|code|join|leave]"),
     }
     let key = match web_key() { Some(k) => k, None => new_web_key()? };
     if lock()?.is_some() {
         bail!("trợ lý chưa chạy, hãy chạy: deskdive-assistant start");
     }
-    let db = store::Db::open(&data_dir()?.join("assistant.db"))?;
+    let db = db()?;
     let port = db.meta("web_port")?.context("trợ lý đang chạy là bản cũ, chưa có bản web")?;
     let here = web::link(&format!("http://127.0.0.1:{port}"), &key);
     // For the app's own window, which reads it from here and shows it nowhere.
@@ -160,8 +239,20 @@ fn web_page(what: Option<&str>) -> Result<()> {
         println!("\nTừ nơi khác (đổi mỗi lần trợ lý khởi động lại):\n{}", web::link(&url, &key));
     }
     println!("\nAi có link là điều khiển được trợ lý, đừng gửi cho ai. Lộ thì chạy: deskdive-assistant web new");
+    open(&here);
+    Ok(())
+}
+
+fn open(link: &str) {
     use windows::{Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}, core::{HSTRING, w}};
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(here), None, None, SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(link), None, None, SW_SHOWNORMAL) };
+}
+
+/// The assistant runs on the computer that this one controls, not here.
+fn alone() -> Result<()> {
+    if remote::joined() {
+        bail!("Máy này đang điều khiển máy khác nên không chạy trợ lý riêng. Muốn chạy thì trước hết chạy: deskdive-assistant web leave");
+    }
     Ok(())
 }
 
@@ -358,7 +449,10 @@ async fn watch_phone(app: Arc<App>) -> Result<()> {
 async fn clock(app: Arc<App>) -> Result<()> {
     let (slack, mut off, mut told) = (app.cfg.notify_apps.iter().any(|a| a.contains("slack")), Instant::now(), false);
     loop {
-        report("nhắc việc", app.tick().await);
+        // Reminders and summaries are the assistant's, and plain Slack has none.
+        if app.assistant_on() {
+            report("nhắc việc", app.tick().await);
+        }
         if app.busy() > 0 {
             // The computer must not fall asleep in the middle of work. This only restarts its idle timer.
             unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
@@ -389,6 +483,18 @@ async fn run(cfg: Config) -> Result<()> {
     app.outbox = Some(Notify::new());
     let app = Arc::new(app);
     note(format!("trợ lý {} đã chạy", env!("CARGO_PKG_VERSION")));
+    // Before anything else, so that nothing is taken up for the assistant while it may not work.
+    report("xem Claude", app.claude_look().await.map(drop));
+    let a = app.clone();
+    keep("xem Claude", move || gate::watch(a.clone()));
+    // Before Slack and the notifications: of the owner's computers only one takes in work.
+    match twins::start(&app, twins::Setup::real()) {
+        Ok(_) => {
+            let a = app.clone();
+            keep("máy của bạn", move || twins::run(a.clone()));
+        }
+        Err(e) => report("máy của bạn", Err(e)),
+    }
     let a = app.clone();
     keep("gửi tới điện thoại", move || { let a = a.clone(); async move { a.deliver().await } });
     // First, so that it does not take what arrives from now on for interrupted work.
@@ -407,10 +513,22 @@ async fn run(cfg: Config) -> Result<()> {
     } } });
     let a = app.clone();
     keep("thử lại", move || { let a = a.clone(); async move { loop {
-        a.retry().await?;
+        if a.assistant_on() {
+            a.retry().await?;
+            report("tự học", a.learn().await);
+        }
         a.save_spend();
-        report("tự học", a.learn().await);
         tokio::time::sleep(Duration::from_secs(60)).await;
+    } } });
+    let a = app.clone();
+    keep("đánh thức việc", move || { let a = a.clone(); async move { loop {
+        if a.assistant_on() {
+            for (id, why) in a.due().await? {
+                let a = a.clone();
+                start("làm tiếp", async move { a.wake(id, &why).await.map(drop) });
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(30)).await;
     } } });
     let a = app.clone();
     keep("thông báo Windows", move || watch_toasts(a.clone()));
@@ -488,17 +606,7 @@ async fn main() -> Result<()> {
     let cfg = || Config::load(&config_path()?);
     match args.first().map(String::as_str) {
         Some("pair") => pair(args.get(1).is_some_and(|a| a == "new"))?,
-        Some("web") => web_page(args.get(1).map(String::as_str))?,
-        Some("slack") => {
-            let app = app(cfg()?, key()?)?;
-            if args.get(1).is_some_and(|a| a == "off") {
-                app.slack.enter(None)?;
-                println!("Đã thôi nối thẳng với Slack. Trợ lý đang chạy thì khởi động lại để thôi ngay.");
-            } else {
-                println!("Đăng nhập Slack trong cửa sổ vừa mở. Xong thì cửa sổ tự đóng.");
-                println!("Đã nối bằng tài khoản {}.", enter::sign_in(&app.slack, &app.data).await?);
-            }
-        }
+        Some("web") => web_page(args.get(1).map(String::as_str)).await?,
         // The app asks the questions in its own window and hands the answers over here.
         Some("setup") if args.get(1).is_some_and(|a| a == "json") => {
             let mut text = String::new();
@@ -543,7 +651,10 @@ async fn main() -> Result<()> {
             for name in cfg.repos.keys().filter(|n| !repos.iter().any(|r| r.name == **n)) {
                 println!("⚠️ [repos.\"{name}\"] không khớp repo nào");
             }
-            println!("Claude: {}", claude::find()?.display());
+            match claude::find() {
+                Ok(p) => println!("Claude: {}", p.display()),
+                Err(_) => println!("Claude: chưa có trên máy, RSP chạy như Slack thường"),
+            }
             toasts::allowed()?;
             println!("Thông báo: đọc được, đang có {} cái từ Slack", toasts::list(&cfg.notify_apps)?.len());
             app(cfg, key()?)?
@@ -596,12 +707,14 @@ async fn main() -> Result<()> {
         // Started by Claude Code for a session of the assistant.
         Some("hands") => hands::pass().await?,
         Some("run") => {
+            alone()?;
             if let Err(e) = run(cfg()?).await {
                 note(format!("trợ lý dừng: {}", brief(&e)));
                 return Err(e);
             }
         }
         Some("start") => {
+            alone()?;
             key()?;
             cfg()?;
             if lock()?.is_none() {

@@ -40,6 +40,8 @@ pub struct Seen {
     asking: tokio::sync::Mutex<Option<Instant>>,
     /// Finished runs, until they are in the database.
     spent: Mutex<Vec<Spent>>,
+    /// The other AIs the owner connected, and which one does what. Here, so that it is wherever Claude is.
+    pub brains: crate::brains::Hub,
 }
 
 /// (purpose, [input, cache read, cache creation, output])

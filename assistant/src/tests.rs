@@ -120,6 +120,8 @@ pub async fn rig(kind: &'static str) -> Rig {
             Ok(())
         }),
     });
+    app.db().set_meta("everyone", "1").unwrap();
+    app.db().put_repo("demo", &repo, true).unwrap();
     Rig { app, got, tmp, runs, sent, refuse, locked, spent }
 }
 

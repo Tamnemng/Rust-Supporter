@@ -4,62 +4,100 @@
 
 # RSP
 
-**Slack, việc cần làm và một trợ lý tự thao tác máy tính, trong một app Windows.**
+**Slack, your code and an assistant that works on your computer, in one Windows app.**
 
-[![Tải rsp.exe](https://img.shields.io/badge/T%E1%BA%A3i-rsp.exe-a34727?style=for-the-badge)](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe)
+[![Download rsp.exe](https://img.shields.io/badge/Download-rsp.exe-a34727?style=for-the-badge)](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe)
 
-<img src="docs/images/rsp-slack.png" width="880" alt="Chat Slack ở giữa, trợ lý bên phải với câu trả lời soạn sẵn">
+<img src="docs/images/rsp-slack.png" width="880" alt="A Slack chat with a reply the assistant has prepared">
 
-<sub>Mọi tên người, tin nhắn và mã đơn trong ảnh đều là dữ liệu giả.</sub>
+<sub>All names, messages and codes in the pictures are made up. The app itself is in Vietnamese.</sub>
 
 </div>
 
-## RSP làm gì
+## What it does
 
-- **Đọc Slack giúp bạn.** Ai nhờ gì, việc nào gấp, việc nào chờ bạn quyết đều gom vào một chỗ, kèm câu trả lời soạn sẵn.
-- **Làm việc thay bạn.** Trả lời câu hỏi, đọc code, sửa code trên nhánh riêng, tạo PR, bấm và gõ trên màn hình.
-- **Giao 100%.** Bật cho một chat, một việc hoặc tất cả. Chưa rõ thì trợ lý tự hỏi người ta tới khi rõ rồi mới làm, bạn chỉ duyệt code.
-- **Slack ngay trong app.** Chat riêng, kênh, thread, ảnh, file, emoji, tìm tin. Tin gửi bằng tên bạn có nhãn cho biết ai viết: AI trả lời, AI soạn bạn duyệt, hay bạn tự viết.
-- **Vẫn hỏi bạn** trước khi merge, deploy, ghi database, push lên nhánh chung hoặc xoá thứ khó lấy lại.
+**Without an AI connected, RSP is a Slack client.** Channels, direct messages, threads, activity, files, huddles, search, emoji. You choose what the left rail shows, the colours and the wallpaper.
 
-<img src="docs/images/rsp-viec.png" width="880" alt="Danh sách việc và một việc đang chờ duyệt câu trả lời">
+**With an AI connected, it also has an assistant that:**
 
-## Cài
+- **Reads Slack for you.** Who needs what, what is urgent and what waits for your decision, each with a reply ready to send.
+- **Suggests replies as you type.** Tab takes the suggestion. Nothing is sent by itself unless you switched that on for the chat.
+- **Does the work.** Answers questions from the code, fixes bugs on a separate branch, opens pull requests, and clicks and types on the screen.
+- **Takes a job over completely.** When something is unclear it asks the right person, sleeps while it waits, and goes on when they answer. You only review the code.
+- **Runs several jobs at once,** up to six, on one board.
+- **Learns how you work.** Teach it a skill through an interview, or bring your Claude Code skills along.
 
-Cần Windows 10 hoặc 11 (64-bit) và một tài khoản Claude dùng được Claude Code.
+**It still asks you** before it merges, deploys, writes to a database, pushes to a shared branch or deletes something hard to get back. You set what each person may ask for and which repositories it may touch.
 
-1. Tải [`rsp.exe`](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe) và mở lên. App tự cài vào máy, tạo icon ngoài màn hình và chạy cùng Windows. Không cần quyền quản trị.
-2. Trả lời vài câu, rồi bấm cài những thứ máy còn thiếu ngay tại đó.
-3. Vào mục **Slack**, bấm **Nối Slack** và đăng nhập.
+<img src="docs/images/rsp-jobs.png" width="880" alt="The board with running, sleeping and waiting jobs">
 
-<img src="docs/images/rsp-cai-dat.png" width="560" alt="Màn hình cài đặt lần đầu">
+### Code
 
-> **Windows báo "Windows protected your PC"?** File chưa có chữ ký số trả phí nên Windows nhắc với mọi app mới. Bấm *More info*, rồi *Run anyway*. Mỗi bản do GitHub build thẳng từ source trong repo này, mã SHA-256 ghi ở trang [Releases](https://github.com/Tamnemng/Rust-Supporter/releases).
+Files, search, changes side by side, commits, branches, history and who wrote each line.
 
-> **Về Slack:** app dùng phiên đăng nhập của chính bạn, giống trình duyệt. Đây không phải cách Slack chính thức hỗ trợ và quản trị Slack của công ty có thể thấy phiên này. Hỏi quy định công ty trước khi nối. Không nối thì trợ lý vẫn đọc tin qua thông báo Windows.
+<img src="docs/images/rsp-code.png" width="880" alt="A changed file compared side by side">
 
-## Cập nhật
+### Files
 
-App tự xem có bản mới mỗi giờ. Có thì hiện nút **Cập nhật** ở góc dưới bên trái: bấm một lần, app tải về, kiểm tra đúng file GitHub đã build, chờ việc đang chạy xong rồi đổi bản. Bản mới không chạy được thì bản cũ tự trở lại.
+Excel, Word, PDF, 3D models, HTML, Markdown, pictures, audio and video open inside the app. A file somebody sent you is shown in a closed frame: its scripts do not run and it loads nothing from the internet.
 
-Đóng cửa sổ thì RSP vẫn chạy cạnh đồng hồ. Gỡ: *Settings > Apps > RSP*. Dữ liệu và trí nhớ được giữ lại trong `%LOCALAPPDATA%\deskdive-assistant`.
+<img src="docs/images/rsp-files.png" width="720" alt="A spreadsheet open in the viewer">
 
-## Dữ liệu của bạn nằm ở đâu
+## Install
 
-Tin nhắn, việc và trí nhớ nằm trên máy bạn. Nội dung cần đọc hiểu được gửi tới Claude bằng tài khoản của bạn. Phiên đăng nhập Slack chỉ nằm trong Windows Credential Manager. Khi máy có `cloudflared`, điện thoại và máy khác vào được qua đường hầm riêng, nội dung đã mã hoá. Chi tiết ở [`assistant/README.md`](assistant/README.md).
+You need 64-bit Windows 10 or 11.
 
-## Cho người sửa code
+1. Download [`rsp.exe`](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe) and open it. It installs itself without administrator rights and starts with Windows.
+2. Press **Đăng nhập Slack** and sign in.
+3. For the assistant, press **Trợ lý** in the left rail and connect an AI.
 
-| Thư mục | Là gì |
+> **"Windows protected your PC"?** The file has no paid signature, so Windows warns about it. Press *More info*, then *Run anyway*. GitHub builds every version from the source in this repository.
+
+> **About Slack.** RSP uses your own Slack sign-in, as a browser does. Slack does not officially support this, and your company's Slack administrators may see the session. Check your company's rules first.
+
+## Which AI
+
+| | How it connects |
 | --- | --- |
-| [`assistant/desktop`](assistant/desktop) | `rsp.exe`: cửa sổ, cài đặt, cập nhật |
-| [`assistant`](assistant/README.md) | trợ lý chạy nền và trang giao diện (`web/`) |
-| [`assistant/android`](assistant/android) | app Android |
-| thư mục gốc | DeskDive, phần điều khiển chuột và bàn phím ([README gốc](docs/DESKDIVE.md)) |
+| Claude | Claude Code with your own account, or an API key |
+| Codex, Antigravity | their own command-line programs, with your own account |
+| Gemini, OpenAI-compatible services, local models | API key and address |
 
-Push lên `main` là GitHub tự build và ra bản mới ([`rsp.yml`](.github/workflows/rsp.yml)). Số cuối của phiên bản tự tăng, hai số đầu lấy từ `assistant/desktop/Cargo.toml`. Chỉ sửa file `.md`, `docs/` hoặc `assets/` thì không ra bản mới.
+You choose what each one is used for. If the first one fails or runs out, the next takes over and the app tells you. Signing in happens in each maker's own program. For an app you share or sell to others, use API keys.
 
-Build trên máy (Rust 1.89 trở lên, PowerShell, chạy ở thư mục gốc):
+Claude is the most used of these. The others are new and less tested.
+
+## Phone and other computers
+
+- **Phone.** The Android app shows jobs, chats and approvals. Pair it with a QR code under *Cài đặt > Máy khác và điện thoại*.
+- **Two computers with the same Slack account** find each other. You compare six digits once, then choose the one that works. The assistant acts only there, whichever computer you sit at. This is new and has not been tried on many setups yet.
+
+Reaching your computer from outside works best with [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed. The contents are encrypted between your devices.
+
+## Your data
+
+- Messages, jobs and memory stay on your computer, in `%LOCALAPPDATA%\deskdive-assistant`.
+- What the assistant has to understand is sent to the AI you connected.
+- The Slack sign-in stays in the app's own Slack page. API keys are kept in Windows Credential Manager.
+
+More in [`assistant/README.md`](assistant/README.md) (Vietnamese).
+
+## Updates
+
+When there is a new version the app shows what is new and a **Cập nhật** button. It waits for running work, and goes back to the earlier version if the new one does not start. To remove RSP: *Settings > Apps > RSP*. Your data stays.
+
+## For developers
+
+| Folder | What it is |
+| --- | --- |
+| [`assistant/desktop`](assistant/desktop) | `rsp.exe`: window, installer, updates |
+| [`assistant`](assistant) | the assistant in the background and the pages (`web/`) |
+| [`assistant/android`](assistant/android) | the Android app |
+| root | DeskDive, which controls mouse and keyboard ([original README](docs/DESKDIVE.md)) |
+
+A push to `main` builds and publishes a version ([`rsp.yml`](.github/workflows/rsp.yml)). Changes to only `.md` files, `docs/` or `assets/` do not. The first section of [`docs/CHANGELOG.md`](docs/CHANGELOG.md) is what users read about it.
+
+To build it yourself (Rust 1.89 or later, PowerShell, in the root folder):
 
 ```powershell
 cargo build --release
@@ -70,8 +108,8 @@ $env:RSP_PARTS = (Resolve-Path parts).Path
 cargo build --release --manifest-path assistant/desktop/Cargo.toml   # assistant/desktop/target/release/rsp.exe
 ```
 
-## Nguồn và giấy phép
+## Credits and licence
 
-RSP dựng trên [lymvista/DeskDive](https://github.com/lymvista/DeskDive) (MIT hoặc Apache-2.0), có sửa. Giao diện Slack tham khảo [DangerBlack/slaq](https://github.com/DangerBlack/slaq) (MIT), emoji lấy từ [iamcal/emoji-data](https://github.com/iamcal/emoji-data) (MIT). Xem [`NOTICE`](NOTICE) và [`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES). Không thuộc và không được Slack hay Anthropic bảo trợ.
+Built on [lymvista/DeskDive](https://github.com/lymvista/DeskDive) (MIT or Apache-2.0), with changes. The Slack part began from [DangerBlack/slaq](https://github.com/DangerBlack/slaq) (MIT). Other parts are listed in [`NOTICE`](NOTICE) and [`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES). Not affiliated with or endorsed by Slack, Anthropic, OpenAI or Google.
 
-Source trong repo này: [MIT](LICENSE-MIT) hoặc [Apache-2.0](LICENSE-APACHE).
+Source in this repository: [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

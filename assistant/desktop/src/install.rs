@@ -199,8 +199,9 @@ pub fn run(now: bool) -> Result<()> {
         return undo(e.to_string());
     }
     enter(&dir, first);
-    // Before the first questions are answered there is nothing to start.
-    if home().join("config.toml").exists() && !start() && !first {
+    // Before the first questions are answered there is nothing to start, and a computer that controls another one
+    // never starts its own.
+    if home().join("config.toml").exists() && !sys::remote() && !start() && !first {
         back(&dir);
         start();
         open(&dir)?;

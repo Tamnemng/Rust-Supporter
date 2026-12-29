@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "rsp"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "flate2",
  "rfd",

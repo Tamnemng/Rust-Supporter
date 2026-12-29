@@ -141,6 +141,7 @@ async fn an_owner_without_any_folder_can_use_the_rest() {
         let cfg = &mut Arc::get_mut(&mut r.app).unwrap().cfg;
         (cfg.repo_roots, cfg.owner, cfg.names, cfg.job) = (vec![], "Trần Mai".into(), vec!["Mai Tran".into()], Some("kế toán".into()));
     }
+    r.app.db().drop_repo("demo").unwrap();
     r.toast("Lan Vu", "bảng lương sai").await;
     let p = r.last_prompt();
     assert!(p.contains("trợ lý của một kế toán (gọi là chủ)") && p.contains("không có thư mục nào: đừng chọn fix") && p.contains("Mai Tran, có khi gọi tắt là Mai."), "{p}");
@@ -157,6 +158,8 @@ async fn other_people_are_not_led_into_folders_of_papers() {
     let mut r = rig("fix").await;
     let papers = r.tmp.path().join("Sổ sách");
     fs::create_dir_all(&papers).unwrap();
+    // Found after the first start, so off until the owner switches it on.
+    r.app.db().put_repo("Sổ sách", &papers, true).unwrap();
     Arc::get_mut(&mut r.app).unwrap().cfg.repo_roots.push(papers);
     r.toast("Lan Vu", "xem giúp chị").await;
     assert!(r.last_prompt().contains("- demo |") && !r.last_prompt().contains("Sổ sách"));

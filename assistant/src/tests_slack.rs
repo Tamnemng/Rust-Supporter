@@ -8,7 +8,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 type Asked = (String, HashMap<String, String>);
 
-pub struct Fake { pub base: String, pub asked: Arc<Mutex<Vec<Asked>>>, pub say: broadcast::Sender<String>, pub ended: Arc<AtomicBool>, pub mute: Arc<AtomicBool>, pub heads: Arc<Mutex<Vec<String>>> }
+pub struct Fake { pub base: String, pub asked: Arc<Mutex<Vec<Asked>>>, pub say: broadcast::Sender<String>, pub ended: Arc<AtomicBool>, pub mute: Arc<AtomicBool>, pub heads: Arc<Mutex<Vec<String>>>,
+    /// What came over the line from the assistant, and methods that answer as if Slack did not know them.
+    pub got: Arc<Mutex<Vec<String>>>, pub no: Arc<Mutex<Vec<String>>> }
 
 fn decode(s: &str) -> String {
     let (b, mut out, mut i) = (s.as_bytes(), vec![], 0);
@@ -22,6 +24,9 @@ fn one(id: &str, name: &str, real: &str) -> Value { json!({"id":id,"name":id.to_
 
 fn answer(method: &str, a: &HashMap<String, String>, base: &str) -> Value {
     let get = |k: &str| a.get(k).map_or("", String::as_str);
+    if let Some(v) = crate::tests_slack_more::more(method, a, base) {
+        return v;
+    }
     match method {
         "auth.test" => json!({"ok":true,"user_id":"UME","user":"tam","team":"Kho Vui","team_id":"T1"}),
         "users.list" => json!({"ok":true,"members":[one("UME", "Tum", "Thien Tam"), one("ULAN", "Lan Vu", "Vu Thi Lan"), one("UMINH", "[BA] Minh", "Minh Do"), one("UMAI1", "Mai", "Mai A"), one("UMAI2", "Mai", "Mai B"), one("UNEW", "Hoa Moi", "Hoa Moi")]}),
@@ -48,11 +53,11 @@ fn answer(method: &str, a: &HashMap<String, String>, base: &str) -> Value {
 pub async fn fake() -> Fake {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
-    let f = Fake { base: base.clone(), asked: Default::default(), say: broadcast::channel(64).0, ended: Default::default(), mute: Default::default(), heads: Default::default() };
-    let (asked, say, ended, mute, heads) = (f.asked.clone(), f.say.clone(), f.ended.clone(), f.mute.clone(), f.heads.clone());
+    let f = Fake { base: base.clone(), asked: Default::default(), say: broadcast::channel(64).0, ended: Default::default(), mute: Default::default(), heads: Default::default(), got: Default::default(), no: Default::default() };
+    let (asked, say, ended, mute, heads, got, no) = (f.asked.clone(), f.say.clone(), f.ended.clone(), f.mute.clone(), f.heads.clone(), f.got.clone(), f.no.clone());
     tokio::spawn(async move {
         while let Ok((mut sock, _)) = l.accept().await {
-            let (asked, say, ended, mute, heads, base) = (asked.clone(), say.clone(), ended.clone(), mute.clone(), heads.clone(), base.clone());
+            let (asked, say, ended, mute, heads, base, got, no) = (asked.clone(), say.clone(), ended.clone(), mute.clone(), heads.clone(), base.clone(), got.clone(), no.clone());
             tokio::spawn(async move {
                 let mut b = [0; 7];
                 sock.peek(&mut b).await.unwrap();
@@ -63,7 +68,13 @@ pub async fn fake() -> Fake {
                     loop {
                         tokio::select! {
                             x = news.recv() => { let x = x.unwrap(); if x == "END" || ws.send(Message::text(x)).await.is_err() { return; } }
-                            x = ws.next() => if !matches!(x, Some(Ok(_))) { return; }
+                            x = ws.next() => {
+                                match x {
+                                    Some(Ok(Message::Text(t))) => got.lock().unwrap().push(t.as_str().to_string()),
+                                    Some(Ok(_)) => {}
+                                    _ => return,
+                                }
+                            }
                         }
                     }
                 }
@@ -90,7 +101,7 @@ pub async fn fake() -> Fake {
                     let _ = sock.write_all(&b).await;
                     return;
                 }
-                let v = if ended.load(SeqCst) { json!({"ok":false,"error":"token_revoked"}) } else { answer(&method, &args, &base) }.to_string();
+                let v = if ended.load(SeqCst) { json!({"ok":false,"error":"token_revoked"}) } else if no.lock().unwrap().contains(&method) { json!({"ok":false,"error":"unknown_method"}) } else { answer(&method, &args, &base) }.to_string();
                 let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{v}", v.len()).as_bytes()).await;
             });
         }
@@ -99,11 +110,11 @@ pub async fn fake() -> Fake {
 }
 
 impl Fake {
-    fn of(&self, method: &str) -> Vec<HashMap<String, String>> { self.asked.lock().unwrap().iter().filter(|x| x.0 == method).map(|x| x.1.clone()).collect() }
-    fn says(&self, v: Value) { self.say.send(v.to_string()).unwrap(); }
+    pub fn of(&self, method: &str) -> Vec<HashMap<String, String>> { self.asked.lock().unwrap().iter().filter(|x| x.0 == method).map(|x| x.1.clone()).collect() }
+    pub fn says(&self, v: Value) { self.say.send(v.to_string()).unwrap(); }
 }
 
-async fn soon(what: &str, f: impl Fn() -> bool) {
+pub async fn soon(what: &str, f: impl Fn() -> bool) {
     for _ in 0..400 {
         if f() { return; }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -121,7 +132,7 @@ pub async fn joined(kind: &'static str) -> (Rig, Fake) {
     (r, f)
 }
 
-fn msg(chat: &str, user: &str, ts: &str, text: &str) -> Value { json!({"type":"message","channel":chat,"user":user,"ts":ts,"text":text}) }
+pub fn msg(chat: &str, user: &str, ts: &str, text: &str) -> Value { json!({"type":"message","channel":chat,"user":user,"ts":ts,"text":text}) }
 
 fn heard(r: &Rig) -> Vec<(String, String, String)> {
     let db = r.app.db();
@@ -270,25 +281,6 @@ async fn a_browser_reads_and_writes_slack() {
     assert!(ask(json!({"what":"full","chat":"DKHONGCO","on":true})).await.is_err());
 }
 
-#[test]
-fn only_slacks_own_sign_in_is_taken() {
-    use crate::enter::creds;
-    let c = creds(&json!({"token":"xoxc-1","url":"https://kho.slack.com/ssb"}), "xoxd-1").unwrap();
-    assert_eq!(c.url, "https://kho.slack.com/");
-    for v in [json!({"token":"","url":"https://kho.slack.com/"}), json!({"token":"xoxc-1","url":"https://slack.com.evil.example/"}), json!({})] { assert!(creds(&v, "x").is_none()); }
-}
-
-/// Opens the sign-in window for ten seconds, with nobody signing in, and looks whether it leaves something behind.
-#[tokio::test]
-#[ignore = "opens a browser window"]
-async fn the_window_opens_and_leaves_nothing() {
-    let r = rig("fyi").await;
-    let _ = tokio::time::timeout(Duration::from_secs(12), crate::enter::sign_in(&r.app.slack, &r.app.data)).await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    let left: Vec<_> = std::fs::read_dir(&r.app.data).unwrap().map(|e| e.unwrap().file_name()).collect();
-    println!("{left:?}");
-}
-
 /// The page with a made-up Slack behind it: SLACK_DEMO=seconds, then open the address it prints.
 #[tokio::test]
 #[ignore = "serves a page with made-up data, set SLACK_DEMO to the seconds"]
@@ -366,3 +358,26 @@ async fn every_message_says_who_wrote_it() {
     db.0.execute("INSERT INTO messages(channel,text,how) VALUES('Lan Vu','câu cũ','me')", []).unwrap();
     assert_eq!(of("câu cũ", t).unwrap(), "via");
 }
+
+/// The page with the owner's real Slack, to look at before a version is installed: SLACK_LOOK=seconds. The assistant is
+/// off, no order reaches it, and the sign-in lives only in memory.
+#[tokio::test]
+#[ignore = "serves a page for the owner's own Slack, set SLACK_LOOK to the seconds"]
+async fn slack_look() {
+    crate::slack::LOOK.store(true, SeqCst);
+    let r = rig("reply").await;
+    let key = crate::phone::Key::generate();
+    KEPT.set(key.clone()).ok();
+    let mut app = Arc::into_inner(r.app).expect("nobody else has it yet");
+    app.web = crate::web::Web::new(|| KEPT.get().cloned(), || Ok(KEPT.get().unwrap().clone()));
+    let app = Arc::new(app);
+    let l = TcpListener::bind(("127.0.0.1", std::env::var("SLACK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0u16))).await.unwrap();
+    println!("DEMO http://{}/{}/#{}", l.local_addr().unwrap(), crate::web::door(&key), key.text());
+    crate::gate::put(&app.db(), crate::gate::State::Off).unwrap();
+    let (a, b) = (app.clone(), app.clone());
+    tokio::spawn(async move { b.slack_live().await });
+    tokio::spawn(async move { crate::home::serve(a, &l, Arc::new(|_| {})).await });
+    tokio::time::sleep(Duration::from_secs(std::env::var("SLACK_LOOK").unwrap().parse().unwrap())).await;
+}
+
+static KEPT: std::sync::OnceLock<crate::phone::Key> = std::sync::OnceLock::new();

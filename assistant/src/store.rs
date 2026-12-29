@@ -250,6 +250,7 @@ impl Db {
         db.learn_tables()?;
         crate::helpers::seed(&db)?;
         db.hide_old()?;
+        db.rights_tables()?;
         db.0.execute("INSERT OR IGNORE INTO meta VALUES('signed_since',unixepoch())", [])?;
         Ok(db)
     }
@@ -664,9 +665,10 @@ impl Db {
         Ok(self.meta(name)?.as_deref() == Some("1"))
     }
 
-    /// The switch for everyone starts from a clean slate, in either direction.
+    /// The switch for everyone starts from a clean slate, in either direction, and so does everybody's own.
     pub fn set_auto_all(&self, on: bool) -> Result<()> {
         self.0.execute("DELETE FROM chats", [])?;
+        self.0.execute("UPDATE people SET talk=?", [on])?;
         self.set_meta("auto_all", if on { "1" } else { "0" })
     }
 
@@ -738,8 +740,10 @@ impl Db {
         Ok(all)
     }
 
+    /// Also the person's own switch for answers, which means the same.
     pub fn set_auto(&self, chat: &str, on: bool) -> Result<()> {
         self.0.execute("INSERT OR REPLACE INTO chats VALUES(?,?)", params![chat, on])?;
+        self.0.execute("UPDATE people SET talk=? WHERE name=?", params![on, chat])?;
         Ok(())
     }
 

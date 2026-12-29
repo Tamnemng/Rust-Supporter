@@ -2,12 +2,24 @@
 use std::{ffi::OsStr, io::Write, os::windows::process::CommandExt, path::PathBuf, process::{Command, Stdio}, time::{SystemTime, UNIX_EPOCH}};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
-        System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS}, Threading::{CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForSingleObject}},
-        UI::{Shell::ShellExecuteW, WindowsAndMessaging::{MB_ICONINFORMATION, MB_ICONQUESTION, MB_YESNO, MESSAGEBOX_STYLE, MessageBoxW, IDYES, SW_SHOWNORMAL}},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, RECT},
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            Threading::{CreateEventW, GetCurrentThreadId, INFINITE, ResetEvent, SetEvent, WaitForSingleObject},
+        },
+        UI::{
+            Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, ShellExecuteW},
+            WindowsAndMessaging::{
+                GUI_INMOVESIZE, GUITHREADINFO, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow, GetWindowRect, IDYES, IsZoomed, MB_ICONINFORMATION, MB_ICONQUESTION, MB_YESNO,
+                MESSAGEBOX_STYLE, MessageBoxW, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, ShowWindow,
+            },
+        },
     },
     core::{HSTRING, PCWSTR, w},
 };
+
+const NO_WINDOW: u32 = 0x0800_0000;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -23,8 +35,15 @@ pub fn stamp() -> u128 {
 /// A command without a black window.
 pub fn hidden(exe: impl AsRef<OsStr>) -> Command {
     let mut c = Command::new(exe);
-    c.creation_flags(0x0800_0000).stdin(Stdio::null());
+    c.creation_flags(NO_WINDOW).stdin(Stdio::null());
     c
+}
+
+/// Puts text on the clipboard.
+pub fn clip(text: &str) -> bool {
+    let Ok(mut c) = hidden("clip").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let wrote = c.stdin.take().is_some_and(|mut to| to.write_all(text.as_bytes()).is_ok());
+    c.wait().is_ok_and(|s| s.success()) && wrote
 }
 
 /// What the assistant says to a question of this app. The error is its own words.
@@ -46,9 +65,14 @@ pub fn ask(args: &[&str], input: Option<&str>) -> Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-/// The page on this computer, with its key. Kept in memory only.
+/// The page on this computer, or on the one it joined, with its key. Kept in memory only.
 pub fn link() -> Option<String> {
-    ask(&["web", "link"], None).ok().filter(|l| l.starts_with("http://127.0.0.1:"))
+    ask(&["web", "link"], None).ok().filter(|l| l.starts_with("http://127.0.0.1:") || l.starts_with("https://"))
+}
+
+/// This computer controls the assistant of another one.
+pub fn remote() -> bool {
+    ask(&["doctor", "json"], None).ok().and_then(|x| serde_json::from_str::<serde_json::Value>(&x).ok()).is_some_and(|v| v["remote"] == true)
 }
 
 pub fn program(name: &str) -> bool {
@@ -83,6 +107,54 @@ pub fn tell(text: &str) {
 
 pub fn yes(text: &str) -> bool {
     say(text, MB_ICONQUESTION | MB_YESNO)
+}
+
+fn hwnd(h: isize) -> HWND {
+    HWND(h as *mut _)
+}
+
+/// The window in front, as tao gives handles.
+pub fn front() -> isize {
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+/// A program in front covers its whole screen: a game, a film, slides.
+pub fn full_screen() -> bool {
+    if let Ok(s) = unsafe { SHQueryUserNotificationState() } && [QUNS_BUSY.0, QUNS_RUNNING_D3D_FULL_SCREEN.0, QUNS_PRESENTATION_MODE.0].contains(&s.0) {
+        return true;
+    }
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.is_invalid() || w == GetShellWindow() || IsZoomed(w).as_bool() {
+            return false;
+        }
+        let mut name = [0u16; 64];
+        let n = GetClassNameW(w, &mut name).max(0) as usize;
+        if ["Progman", "WorkerW", "Shell_TrayWnd"].contains(&String::from_utf16_lossy(&name[..n]).as_str()) {
+            return false;
+        }
+        let (mut r, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+        GetWindowRect(w, &mut r).is_ok()
+            && GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut m).as_bool()
+            && r.left <= m.rcMonitor.left && r.top <= m.rcMonitor.top && r.right >= m.rcMonitor.right && r.bottom >= m.rcMonitor.bottom
+    }
+}
+
+/// The part of the screen nearest to a window that is not the taskbar: left, top, right, bottom.
+pub fn work(h: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST), &mut m).as_bool() }.then_some((m.rcWork.left, m.rcWork.top, m.rcWork.right, m.rcWork.bottom))
+}
+
+/// Shows or hides a window without taking the keys from the one in front.
+pub fn quiet(h: isize, on: bool) {
+    unsafe { let _ = ShowWindow(hwnd(h), if on { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
+}
+
+/// A window of this thread is being moved with the mouse right now.
+pub fn moving() -> bool {
+    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut g).is_ok() && g.flags.contains(GUI_INMOVESIZE) }
 }
 
 struct Bell(HANDLE);

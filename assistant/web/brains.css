@@ -1,0 +1,41 @@
+/* brains.js: the settings page "AI" */
+.brains{display:grid;gap:14px;min-width:0}
+.brains h3{font-size:16px}
+.brains h4{font-size:15px;margin:0 0 4px}
+.bgate{font-weight:600;color:var(--good)}.bgate.no{color:var(--alert)}
+.bnote{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;display:grid;gap:4px}
+.bnote ul{margin:0;padding-left:20px;display:grid;gap:2px}
+.blist{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.bcard{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:10px;min-width:0;background:var(--bg)}
+.bcard.off{opacity:.72}
+.bcard.off .bhead .sw{opacity:1}
+.bhead{display:flex;align-items:center;gap:12px;min-width:0}
+.bmark{flex:none;width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font:700 12px var(--mono);letter-spacing:.02em;background:var(--card);border:1px solid var(--line);color:var(--ink)}
+.bmark[data-kind=claude_cli],.bmark[data-kind=claude_key]{color:var(--accent)}
+.bmark[data-kind=agy],.bmark[data-kind=gemini_key]{color:var(--link,var(--accent))}
+.bmark[data-kind=codex]{color:var(--good)}
+.btitle{flex:1;min-width:0;display:grid;gap:1px}
+.btitle b{overflow-wrap:anywhere}
+.bstate{font-size:13px;color:var(--soft);display:flex;align-items:center;gap:6px}
+.bstate::before{content:"";width:8px;height:8px;border-radius:4px;background:var(--line);flex:none}
+.bstate[data-s=ready]{color:var(--good)}.bstate[data-s=ready]::before{background:var(--good)}
+.bstate[data-s=signed_out]::before{background:var(--accent)}
+.bstate[data-s=missing]::before{background:var(--alert)}
+.brains .sw{flex:none;padding:4px;border-radius:14px}
+.brains .row .btn{min-height:34px;padding:5px 12px}
+.btest:empty{display:none}
+.btest{font-size:14px;overflow-wrap:anywhere}
+.bline{align-items:flex-end}.bline .field{flex:1 1 220px}
+.bkey{display:grid;gap:6px}.bkey .link{justify-self:start}
+.brains .field input,.brains .field select{background:var(--field,var(--bg))}
+.buses{border:0;margin:0;padding:0;display:grid;gap:4px}
+.buses legend{font-size:13px;color:var(--soft);margin-bottom:4px;padding:0}
+.buse{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:32px}
+.buse .bwhy{flex-basis:100%;padding-left:52px;margin-top:-4px}
+.bused{overflow-wrap:anywhere}
+.bmoney{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 12px}
+.bmoney p{grid-column:1/-1}
+.bfoot{justify-content:flex-end;border-top:1px solid var(--line);padding-top:8px}
+.brains .btn.bsm{min-height:30px;padding:3px 10px;font-weight:500}
+.badd{align-items:flex-end}.badd .field{flex:1 1 220px}
+@media (max-width:520px){.bcard{padding:10px}.buse .bwhy{padding-left:0}.bfoot{justify-content:flex-start}}
