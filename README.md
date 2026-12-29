@@ -1,162 +1,77 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/deskdive-logo-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="assets/deskdive-logo-light.png">
-  <img alt="DeskDive" src="assets/deskdive-logo-light.png" width="300">
-</picture>
+<img src="assistant/desktop/icon.png" width="96" alt="RSP">
 
-# DeskDive
+# RSP
 
-**Native Rust open-source desktop control for Linux, macOS, and Windows.**
-**Any model. One ~10–14 MB binary. Instant physical takeover and local confirmation.**
+**Slack, việc cần làm và một trợ lý tự thao tác máy tính, trong một app Windows.**
 
-<sub>Upgrading from v0.3? Read the <a href="https://github.com/lymvista/DeskDive/discussions">v0.4.0 upgrade and architecture guide in Discussions</a>.</sub>
+[![Tải rsp.exe](https://img.shields.io/badge/T%E1%BA%A3i-rsp.exe-a34727?style=for-the-badge)](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe)
 
-<p>
-  English |
-  <a href="README.zh-CN.md">简体中文</a> |
-  <a href="docs/i18n/README.ja.md">日本語</a> |
-  <a href="docs/i18n/README.ko.md">한국어</a> |
-  <a href="docs/i18n/README.es.md">Español</a> |
-  <a href="docs/i18n/README.pt-BR.md">Português</a> |
-  <a href="docs/i18n/README.ru.md">Русский</a>
-</p>
+<img src="docs/images/rsp-slack.png" width="880" alt="Chat Slack ở giữa, trợ lý bên phải với câu trả lời soạn sẵn">
 
-<p>
-  <a href="https://github.com/lymvista/DeskDive/releases/tag/v0.4.2"><img alt="Release v0.4.2" src="https://img.shields.io/badge/release-v0.4.2-D94E28?style=flat-square"></a>
-  <a href="LICENSE-MIT"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-111214?style=flat-square"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20|%20macOS%20|%20Windows-555555?style=flat-square">
-  <a href="skills/deskdive/SKILL.md"><img alt="Works with Claude Code, Codex, OpenCode, Cursor" src="https://img.shields.io/badge/works%20with-Claude%20Code%20|%20Codex%20|%20OpenCode%20|%20Cursor-111214?style=flat-square"></a>
-</p>
-
-<img alt="DeskDive driving Google Chrome and Excalidraw with click-through HUD exclusion, destructive review gate, and instant stop" src="assets/deskdive-demo.gif" width="880">
-
-<sub>Live X11 capture driving Google Chrome + Excalidraw: click-through HUD excluded from frames, explicit `Confirm action?` gate on canvas reset, `10.74 ms` Stop ack, and `15.89 ms` Cancel ack.</sub>
+<sub>Mọi tên người, tin nhắn và mã đơn trong ảnh đều là dữ liệu giả.</sub>
 
 </div>
 
-> **This repository** is a modified copy of [lymvista/DeskDive](https://github.com/lymvista/DeskDive) (MIT OR Apache-2.0), with a personal assistant added in [`assistant/`](assistant/README.md): a Windows background program, an Android app (`assistant/android`) and a web page with Slack in it.
->
-> Repo này gồm ba phần trong một source: DeskDive (điều khiển máy tính, đã sửa), trợ lý chạy nền kèm Slack trên web, và app Android. Hướng dẫn tiếng Việt: [`assistant/README.md`](assistant/README.md). The install links below lead to the original project, not to this copy.
+## RSP làm gì
 
-DeskDive gives any AI model (or existing coding agent) low-latency screen observation, pointer/keyboard control, and click-through overlays with no Electron shell and no CUDA requirement. Physical mouse or keyboard input pauses execution immediately, and risky actions wait for a local `Confirm` click that external MCP clients cannot approve or bypass.
+- **Đọc Slack giúp bạn.** Ai nhờ gì, việc nào gấp, việc nào chờ bạn quyết đều gom vào một chỗ, kèm câu trả lời soạn sẵn.
+- **Làm việc thay bạn.** Trả lời câu hỏi, đọc code, sửa code trên nhánh riêng, tạo PR, bấm và gõ trên màn hình.
+- **Giao 100%.** Bật cho một chat, một việc hoặc tất cả. Chưa rõ thì trợ lý tự hỏi người ta tới khi rõ rồi mới làm, bạn chỉ duyệt code.
+- **Slack ngay trong app.** Chat riêng, kênh, thread, ảnh, file, emoji, tìm tin. Tin gửi bằng tên bạn có nhãn cho biết ai viết: AI trả lời, AI soạn bạn duyệt, hay bạn tự viết.
+- **Vẫn hỏi bạn** trước khi merge, deploy, ghi database, push lên nhánh chung hoặc xoá thứ khó lấy lại.
 
----
+<img src="docs/images/rsp-viec.png" width="880" alt="Danh sách việc và một việc đang chờ duyệt câu trả lời">
 
-## Install
+## Cài
 
-### Set up with your coding agent
+Cần Windows 10 hoặc 11 (64-bit) và một tài khoản Claude dùng được Claude Code.
 
-Paste this into Claude Code, Codex, OpenCode, or Cursor (or add the skill directly with `npx skills add lymvista/DeskDive`):
+1. Tải [`rsp.exe`](https://github.com/Tamnemng/Rust-Supporter/releases/latest/download/rsp.exe) và mở lên. App tự cài vào máy, tạo icon ngoài màn hình và chạy cùng Windows. Không cần quyền quản trị.
+2. Trả lời vài câu, rồi bấm cài những thứ máy còn thiếu ngay tại đó.
+3. Vào mục **Slack**, bấm **Nối Slack** và đăng nhập.
 
-```text
-Read https://raw.githubusercontent.com/lymvista/DeskDive/main/skills/deskdive/SKILL.md and set up DeskDive for me. Install the binary, run `deskdive doctor --json`, and register it with `deskdive connect <claude-code|codex|opencode|cursor|antigravity|github-copilot>` without changing existing providers or environment variables.
-```
+<img src="docs/images/rsp-cai-dat.png" width="560" alt="Màn hình cài đặt lần đầu">
 
-### Install directly
+> **Windows báo "Windows protected your PC"?** File chưa có chữ ký số trả phí nên Windows nhắc với mọi app mới. Bấm *More info*, rồi *Run anyway*. Mỗi bản do GitHub build thẳng từ source trong repo này, mã SHA-256 ghi ở trang [Releases](https://github.com/Tamnemng/Rust-Supporter/releases).
 
-```sh
-# Linux or macOS (Linux release archives include Wayland support)
-curl -fsSL https://raw.githubusercontent.com/lymvista/DeskDive/main/scripts/install.sh | sh
+> **Về Slack:** app dùng phiên đăng nhập của chính bạn, giống trình duyệt. Đây không phải cách Slack chính thức hỗ trợ và quản trị Slack của công ty có thể thấy phiên này. Hỏi quy định công ty trước khi nối. Không nối thì trợ lý vẫn đọc tin qua thông báo Windows.
 
-# From source (Rust 1.89+; add --features wayland on Linux)
-cargo install --locked --git https://github.com/lymvista/DeskDive
-```
+## Cập nhật
+
+App tự xem có bản mới mỗi giờ. Có thì hiện nút **Cập nhật** ở góc dưới bên trái: bấm một lần, app tải về, kiểm tra đúng file GitHub đã build, chờ việc đang chạy xong rồi đổi bản. Bản mới không chạy được thì bản cũ tự trở lại.
+
+Đóng cửa sổ thì RSP vẫn chạy cạnh đồng hồ. Gỡ: *Settings > Apps > RSP*. Dữ liệu và trí nhớ được giữ lại trong `%LOCALAPPDATA%\deskdive-assistant`.
+
+## Dữ liệu của bạn nằm ở đâu
+
+Tin nhắn, việc và trí nhớ nằm trên máy bạn. Nội dung cần đọc hiểu được gửi tới Claude bằng tài khoản của bạn. Phiên đăng nhập Slack chỉ nằm trong Windows Credential Manager. Khi máy có `cloudflared`, điện thoại và máy khác vào được qua đường hầm riêng, nội dung đã mã hoá. Chi tiết ở [`assistant/README.md`](assistant/README.md).
+
+## Cho người sửa code
+
+| Thư mục | Là gì |
+| --- | --- |
+| [`assistant/desktop`](assistant/desktop) | `rsp.exe`: cửa sổ, cài đặt, cập nhật |
+| [`assistant`](assistant/README.md) | trợ lý chạy nền và trang giao diện (`web/`) |
+| [`assistant/android`](assistant/android) | app Android |
+| thư mục gốc | DeskDive, phần điều khiển chuột và bàn phím ([README gốc](docs/DESKDIVE.md)) |
+
+Push lên `main` là GitHub tự build và ra bản mới ([`rsp.yml`](.github/workflows/rsp.yml)). Số cuối của phiên bản tự tăng, hai số đầu lấy từ `assistant/desktop/Cargo.toml`. Chỉ sửa file `.md`, `docs/` hoặc `assets/` thì không ra bản mới.
+
+Build trên máy (Rust 1.89 trở lên, PowerShell, chạy ở thư mục gốc):
 
 ```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/lymvista/DeskDive/main/scripts/install.ps1 | iex
+cargo build --release
+cargo build --release --manifest-path assistant/Cargo.toml
+New-Item -ItemType Directory -Force parts
+Copy-Item target/release/deskdive.exe, assistant/target/release/deskdive-assistant.exe parts
+$env:RSP_PARTS = (Resolve-Path parts).Path
+cargo build --release --manifest-path assistant/desktop/Cargo.toml   # assistant/desktop/target/release/rsp.exe
 ```
 
-Official prebuilt binaries and `SHA256SUMS` are published only on [GitHub Releases](https://github.com/lymvista/DeskDive/releases) and indexed at [lymvista.github.io/DeskDive](https://lymvista.github.io/DeskDive/). Third-party download websites and community packages are unaffiliated and may point to older releases; verify downloads against the release `SHA256SUMS` before running them.
+## Nguồn và giấy phép
 
-<details>
-<summary>Direct v0.4.2 release downloads and first-run platform notes</summary>
+RSP dựng trên [lymvista/DeskDive](https://github.com/lymvista/DeskDive) (MIT hoặc Apache-2.0), có sửa. Giao diện Slack tham khảo [DangerBlack/slaq](https://github.com/DangerBlack/slaq) (MIT), emoji lấy từ [iamcal/emoji-data](https://github.com/iamcal/emoji-data) (MIT). Xem [`NOTICE`](NOTICE) và [`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES). Không thuộc và không được Slack hay Anthropic bảo trợ.
 
-| Platform | Archive (`SHA256SUMS` alongside) | Target triple |
-| --- | --- | --- |
-| Windows x64 | [`deskdive-x86_64-pc-windows-msvc.zip`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/deskdive-x86_64-pc-windows-msvc.zip) | `x86_64-pc-windows-msvc` |
-| macOS Apple Silicon | [`deskdive-aarch64-apple-darwin.tar.gz`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/deskdive-aarch64-apple-darwin.tar.gz) | `aarch64-apple-darwin` |
-| macOS Intel | [`deskdive-x86_64-apple-darwin.tar.gz`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/deskdive-x86_64-apple-darwin.tar.gz) | `x86_64-apple-darwin` |
-| Linux x86_64 | [`deskdive-x86_64-unknown-linux-gnu.tar.gz`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/deskdive-x86_64-unknown-linux-gnu.tar.gz) | `x86_64-unknown-linux-gnu` |
-| Linux ARM64 | [`deskdive-aarch64-unknown-linux-gnu.tar.gz`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/deskdive-aarch64-unknown-linux-gnu.tar.gz) | `aarch64-unknown-linux-gnu` |
-
-- **Windows**: Binaries are not Authenticode-signed yet. Verify against [`SHA256SUMS`](https://github.com/lymvista/DeskDive/releases/download/v0.4.2/SHA256SUMS) and click **More info -> Run anyway** if SmartScreen prompts.
-- **macOS**: Clear quarantine (`xattr -d com.apple.quarantine "$(command -v deskdive)"`) after checking `SHA256SUMS`, then grant Screen Recording and Accessibility. See [docs/macos.md](docs/macos.md).
-- **Linux X11 / Wayland**: Release archives include `--features wayland` and target `GLIBC 2.39` (Ubuntu 24.04). KDE Plasma users should run `deskdive register` once. See [docs/wayland.md](docs/wayland.md).
-
-</details>
-
----
-
-## Usage
-
-| Mode | Start command | Description |
-| --- | --- | --- |
-| **Standalone** | `deskdive ui`<br>`deskdive run --text-only` | 3-step first-run wizard, 8 UI languages (incl. German & Russian), 4-view terminal console (`Live`, `Models`, `Activity`, `System`), optional local screen recording, voice or text sessions. |
-| **Coding agent MCP** | `deskdive connect claude-code`<br><sub>Also: `codex`, `opencode`, `cursor`, `antigravity`, `github-copilot`</sub> | Registers `deskdive mcp` without changing existing providers (6 tools: `desktop_observe`, `desktop_act`, `overlay_annotate`, `session_status`, `session_resume`, `session_stop`). |
-| **CLI &amp; local ACP** | `deskdive doctor --json`<br>`deskdive uplink list` | 19 commands with `--json` (`provider`, `credential`, `daemon`, `session`, `record`, `memory`, `usage`, `history`) plus local ACP uplinks for `qwen`, `gemini`, `claude-agent-acp`, `codex-acp`, and `qodercli`. |
-
-Full walkthroughs and examples live in [docs/cli-and-tui.md](docs/cli-and-tui.md) and [docs/configuration.md](docs/configuration.md). To inspect your machine without API keys, run `deskdive doctor --json` or `deskdive self-check`.
-
----
-
-## Architecture
-
-![DeskDive v0.4 four-layer architecture](assets/deskdive-how-it-works.png)
-
-DeskDive is split into four layers: entry points (`ui`, `cli`, `mcp`, `uplink`, native HUD/tray), a single-writer resident daemon with local safety gating, a 5-role inference router (`Speech`, `Brain`, `Decide`, `Motor`, `Verify`, where only `Brain` is required and default motor/verify run with zero CUDA), and four unified desktop backends (`X11`, `Wayland`, `macOS`, `Windows`). See [docs/architecture.md](docs/architecture.md) and the [v0.4.0 architecture note](https://lymvista.github.io/DeskDive/notes/v0-4-architecture/).
-
----
-
-## Safety and data boundary
-
-- **Physical takeover**: Moving your mouse past deadband or pressing any key pauses automation immediately and releases held inputs.
-- **Instant stop**: Double `Escape` or clicking HUD `Stop` halts the session right away.
-- **Local `Confirm` gate**: Risky actions pause until you click `Confirm` on the local desktop overlay. MCP callers and synthetic events cannot approve it. When a Wayland pointer backend cannot verify physical input origin, confirmation cards return `Unavailable`.
-- **HUD exclusion**: DeskDive omits its own floating overlay from screenshot frames.
-
-| Mode | Data leaving the machine | Destination |
-| --- | --- | --- |
-| `doctor` / `self-check` / `bench` | None (TCP check only for configured endpoints) | Local machine |
-| Local `Ollama` + Whisper + `direct` / `os` | None | `127.0.0.1` / your LAN |
-| Turn-based API (`DeepSeek`, OpenAI-compat, Anthropic) | HUD-excluded screenshots + prompt text | Configured endpoint |
-| Live voice + screen (`Gemini 4 Live`, `Qwen Omni`) | Microphone audio + periodic frames | Configured realtime API |
-
----
-
-## DeskDive vs OpenAI Skydive
-
-![DeskDive v0.4 compared with OpenAI Skydive](assets/deskdive-benchmarks.png)
-
-| Dimension | DeskDive | OpenAI Skydive |
-| --- | --- | --- |
-| **License** | `MIT OR Apache-2.0` | Proprietary |
-| **Models** | Any model across 5 swappable roles | OpenAI models only |
-| **Platforms** | Linux (X11 &amp; Wayland), macOS, Windows | macOS &amp; Windows ChatGPT app (no Linux) |
-| **Distribution &amp; cost** | Single ~10–14 MB binary; $0 local or BYO keys | ChatGPT Pro (`$100–$500/mo`) or Business Premium (`$125/mo`); Plus / Business Standard 1 hr/wk promo until Jan 2, 2027 |
-| **Interfaces** | TUI (8 languages), 19-command CLI (`--json`), MCP, local ACP | Consumer desktop UI |
-
-*Comparison details as of December 20, 2026.*
-
----
-
-## Verified across 4 desktop environments
-
-| Environment | Binary size | Measured highlights | Support scope |
-| --- | --- | --- | --- |
-| **Linux X11** | `13.8 MiB` | `5.74 ms` 1080p capture, `10.74 ms` Stop ack, `24.83 ms` Dexter pointer | Full capture, input, HUD, and confirmation; GPU workers optional |
-| **Linux Wayland** | `13.8 MiB` | KWin `ScreenShot2` `21.24 ms`, Sway live scale `1.0 <-> 1.5` | Built into Linux releases; confirmation stays fail-closed where physical origin is unavailable (`--session x11` uses XWayland) |
-| **macOS Apple Silicon** | `10.2 MiB` | `5.57–10.63 ms p50` takeover release across 5 cases (Apple M4) | Clear quarantine and grant Screen Recording + Accessibility |
-| **Windows 10/11** | `11.4 MiB` | Layered HUD (`100%`/`150%` DPI), tray recovery, `~872 ms` daemon start from TUI | Simultaneous mixed-DPI multi-monitor scoped for `v0.4.x` |
-
-Complete methodology, Decider benchmarks, and platform notes live in [docs/benchmarks.md](docs/benchmarks.md).
-
----
-
-## Documentation and community
-
-- **Guides**: [Architecture](docs/architecture.md) · [Configuration (`v1` &amp; `v0.3` migration)](docs/configuration.md) · [CLI, TUI &amp; ACP](docs/cli-and-tui.md) · [Benchmarks &amp; notes](docs/benchmarks.md) · [macOS](docs/macos.md) · [Wayland &amp; X11](docs/wayland.md)
-- **Web &amp; AI index**: [Website](https://lymvista.github.io/DeskDive/) · [v0.4.0 Architecture Note (7 languages)](https://lymvista.github.io/DeskDive/notes/v0-4-architecture/) · [`llms.txt`](https://lymvista.github.io/DeskDive/llms.txt) · [`SKILL.md`](skills/deskdive/SKILL.md)
-- **Community &amp; governance**: [Discussions](https://github.com/lymvista/DeskDive/discussions) · [CONTRIBUTING.md](CONTRIBUTING.md) · [GOVERNANCE.md](GOVERNANCE.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [ACCESSIBILITY.md](ACCESSIBILITY.md) · [SECURITY.md](SECURITY.md) · [Code signing policy](SECURITY.md#code-signing-policy) · [NOTICE](NOTICE) · [`MIT`](LICENSE-MIT) OR [`Apache-2.0`](LICENSE-APACHE)
+Source trong repo này: [MIT](LICENSE-MIT) hoặc [Apache-2.0](LICENSE-APACHE).

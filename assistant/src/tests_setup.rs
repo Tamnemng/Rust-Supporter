@@ -163,3 +163,27 @@ async fn other_people_are_not_led_into_folders_of_papers() {
     r.phone("a", json!({"type":"text","text":"xem sổ giúp tôi"})).await;
     assert!(r.last_prompt().contains("- Sổ sách |") && r.last_prompt().contains("không có git, đừng chọn fix ở đây"));
 }
+
+#[test]
+fn the_app_hands_over_all_answers_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().join("nha/config.toml");
+    let work = dir.path().to_string_lossy().into_owned();
+    let say = |v: serde_json::Value| answers(&v, &to, None);
+    assert!(say(serde_json::json!({"owner":" "})).is_err());
+    assert!(say(serde_json::json!({"owner":"Minh","roots":["C:/khong/co/dau"]})).unwrap_err().to_string().contains("C:/khong/co/dau"));
+    assert!(say(serde_json::json!({"owner":"Minh","brief":"sáng"})).is_err() && !to.exists());
+    say(serde_json::json!({"owner":"Minh\nhost = false","names":"minh, Minh Lê","job":"kế toán","roots":[work],"brief":"07:30","digest":""})).unwrap();
+    let c = Config::load(&to).unwrap();
+    assert_eq!((c.owner.as_str(), c.names.len(), c.job.as_deref(), c.repo_roots.len(), c.brief.as_str(), c.digest.as_str(), c.host), ("Minh host = false", 2, Some("kế toán"), 1, "07:30", "", true));
+    // Once more, over the first: what is left empty is empty now, and the earlier file is kept.
+    say(serde_json::json!({"owner":"Lan","roots":[]})).unwrap();
+    let c = Config::load(&to).unwrap();
+    assert_eq!((c.owner.as_str(), c.names[0].as_str(), c.repo_roots.len(), to.with_file_name("config.toml.bak").exists()), ("Lan", "Lan", 0, true));
+}
+
+#[test]
+fn work_that_a_restart_would_cut_off_is_seen() {
+    let all = |n: &str, up: u32| vec![(1, 0, "deskdive-assistant.exe".to_string()), (2, up, n.to_string())];
+    assert!(crate::sender::under(&all("claude.exe", 1)) && !crate::sender::under(&all("claude.exe", 9)) && !crate::sender::under(&all("cloudflared.exe", 1)));
+}

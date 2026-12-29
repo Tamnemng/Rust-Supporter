@@ -81,7 +81,7 @@ async fn nobody_else_gets_in() {
     assert!(rule.starts_with("default-src 'none'; script-src 'sha256-") && rule.contains("frame-ancestors 'none'") && !rule.contains("unsafe"));
     assert_eq!((page.headers()["referrer-policy"].to_str().unwrap(), page.headers()["cache-control"].to_str().unwrap()), ("no-referrer", "no-store"));
     let html = page.text().await.unwrap();
-    assert!(html.contains("DeskDive") && !html.contains(&KEY.text()) && !html.contains("{{"));
+    assert!(html.contains("<title>RSP") && !html.contains(&KEY.text()) && !html.contains("{{"));
     // Knowing the door is not enough, and a sealed text is good for one purpose only.
     let send = order(1, json!({"type":"action","task":1,"rev":r.task().rev,"action":"send"}));
     for body in ["x".to_string(), Key([8; 32]).lock(&format!("{UP}/do"), &send).unwrap(), KEY.lock(&format!("{UP}/ask"), &send).unwrap(), KEY.lock(&format!("{DOWN}/do"), &send).unwrap()] {

@@ -306,6 +306,16 @@ async fn slack_demo() {
             v["client_msg_id"] = json!(format!("by-{who}"));
             f.says(v);
         } }
+        if n == 16 && std::env::var_os("SLACK_WAITS").is_some() {
+            let t = crate::sessions::now() / 1000;
+            for (i, (who, said)) in [("ULAN", "em ơi đơn don_48213 bấm Lưu nó báo lỗi hoài"), ("UME", "dạ chị gửi em xem lỗi với"), ("ULAN", "nó ghi là *thiếu mã kho*, mà chị chọn kho rồi")].into_iter().enumerate() {
+                f.says(msg("DLAN", who, &format!("{}.00000{i}", t - 600 + i as u64 * 140), said));
+            }
+        }
+        if n == 9 && std::env::var_os("SLACK_WAITS").is_some() {
+            r.app.db().0.execute("UPDATE tasks SET title='Đơn don_48213 báo thiếu mã kho', summary='Form không gửi mã kho khi kho được chọn sẵn.', draft='dạ e thấy lỗi rồi, form quên gửi mã kho khi chọn sẵn, e sửa liền ạ' WHERE kind='reply'", []).unwrap();
+            r.app.web.ring();
+        }
         if n == 5 && std::env::var_os("SLACK_WAITS").is_some() {
             let db = r.app.db();
             let id = db.create("Lan Vu", "Lan Vu").unwrap();

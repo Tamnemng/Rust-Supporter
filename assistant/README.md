@@ -1,5 +1,7 @@
 # Trợ lý DeskDive
 
+> Dùng trên máy tính thì chỉ cần app **RSP** (`rsp.exe`), nó tự cài trợ lý này: xem [README ở thư mục gốc](../README.md). Phần dưới dành cho người chạy trợ lý bằng dòng lệnh, dùng app điện thoại hoặc sửa code.
+
 App điện thoại để giao việc, đọc và trả lời tin Slack, duyệt việc và prompt Claude trên máy tính.
 Không cần Slack app. Máy tính này tự làm máy chủ: điện thoại nối thẳng tới nó qua đường hầm Cloudflare (miễn phí, không cần tài khoản, không giới hạn số tin), tin được mã hoá đầu cuối. Cần có chương trình cloudflared trên máy.
 

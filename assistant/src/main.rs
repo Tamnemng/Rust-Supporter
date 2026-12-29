@@ -140,7 +140,7 @@ fn web_page(what: Option<&str>) -> Result<()> {
             return Ok(());
         }
         Some("new") => { new_web_key()?; }
-        None => {}
+        None | Some("link") => {}
         _ => bail!("dùng: web [new|off]"),
     }
     let key = match web_key() { Some(k) => k, None => new_web_key()? };
@@ -150,6 +150,11 @@ fn web_page(what: Option<&str>) -> Result<()> {
     let db = store::Db::open(&data_dir()?.join("assistant.db"))?;
     let port = db.meta("web_port")?.context("trợ lý đang chạy là bản cũ, chưa có bản web")?;
     let here = web::link(&format!("http://127.0.0.1:{port}"), &key);
+    // For the app's own window, which reads it from here and shows it nowhere.
+    if what == Some("link") {
+        println!("{here}");
+        return Ok(());
+    }
     println!("Trên máy này:\n{here}");
     if let Some(url) = db.meta("home_url")? {
         println!("\nTừ nơi khác (đổi mỗi lần trợ lý khởi động lại):\n{}", web::link(&url, &key));
@@ -493,6 +498,29 @@ async fn main() -> Result<()> {
                 println!("Đăng nhập Slack trong cửa sổ vừa mở. Xong thì cửa sổ tự đóng.");
                 println!("Đã nối bằng tài khoản {}.", enter::sign_in(&app.slack, &app.data).await?);
             }
+        }
+        // The app asks the questions in its own window and hands the answers over here.
+        Some("setup") if args.get(1).is_some_and(|a| a == "json") => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)?;
+            let to = setup::writes_to().context("thiếu LOCALAPPDATA")?;
+            setup::answers(&serde_json::from_str(&text)?, &to, setup::current().as_deref())?;
+            // Without a phone the key has nobody to talk to, but messages to the owner are kept under it.
+            if key().is_err() {
+                entry()?.set_password(&Key::generate().text())?;
+            }
+            println!("{{\"ok\":true}}");
+        }
+        Some("doctor") if args.get(1).is_some_and(|a| a == "json") => {
+            let path = setup::current();
+            let cfg = path.as_deref().map(Config::load).transpose()?;
+            let known = cfg.clone().unwrap_or_default();
+            println!("{}", setup::Facts::look(&known, toasts::permitted(), Some(key().is_ok())).json(cfg.as_ref()));
+        }
+        Some("busy") => {
+            let db = data_dir()?.join("assistant.db");
+            let work = db.is_file() && store::Db::open(&db)?.at_work()?;
+            println!("{}", if work || sender::working() { "busy" } else { "idle" });
         }
         Some("setup") => {
             let to = setup::writes_to().context("thiếu LOCALAPPDATA")?;

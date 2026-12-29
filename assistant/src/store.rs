@@ -655,6 +655,11 @@ impl Db {
         }
     }
 
+    /// Something is being read, done or typed right now, and would be cut off by a restart.
+    pub fn at_work(&self) -> Result<bool> {
+        Ok(self.0.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE status IN ('triaging','fixing')) OR EXISTS(SELECT 1 FROM meta WHERE k LIKE 'sending:%' AND v NOT IN ('','0')) OR EXISTS(SELECT 1 FROM sends WHERE typing)", [], |r| r.get(0))?)
+    }
+
     pub fn flag(&self, name: &str) -> Result<bool> {
         Ok(self.meta(name)?.as_deref() == Some("1"))
     }

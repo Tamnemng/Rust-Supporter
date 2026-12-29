@@ -108,6 +108,27 @@ pub fn running(program: &str) -> bool {
     }
 }
 
+/// Whether the assistant has a Claude or a git at work, which no task needs to stand behind.
+pub fn working() -> bool {
+    let mut all = vec![];
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return true };
+        let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(list, &mut p).is_ok();
+        while more {
+            all.push((p.th32ProcessID, p.th32ParentProcessID, String::from_utf16_lossy(&p.szExeFile).trim_end_matches('\0').to_lowercase()));
+            more = Process32NextW(list, &mut p).is_ok();
+        }
+        let _ = CloseHandle(list);
+    }
+    under(&all)
+}
+
+pub fn under(all: &[(u32, u32, String)]) -> bool {
+    let own = |id: u32| all.iter().any(|(i, _, n)| *i == id && n.starts_with("deskdive-assistant"));
+    all.iter().any(|(_, up, n)| own(*up) && ["claude.exe", "git.exe", "node.exe"].contains(&n.as_str()))
+}
+
 const EMPTY: &str = "\u{2063}deskdive\u{2063}";
 
 fn ms(n: u64) {

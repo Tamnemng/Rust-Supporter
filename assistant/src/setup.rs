@@ -116,6 +116,47 @@ impl Facts {
     }
 }
 
+impl Facts {
+    /// The same for the app's window. `cfg` is None before anything was set up.
+    pub fn json(&self, cfg: Option<&Config>) -> serde_json::Value {
+        serde_json::json!({"set":cfg.is_some(),"owner":cfg.map(|c| c.owner.clone()),"claude":self.claude.is_some(),"signed_in":self.claude.as_deref().is_some_and(signed_in),
+            "cloudflared":self.cloudflared.is_some(),"git":self.git,"toasts":self.toasts,"deskdive":self.deskdive,"repos":self.repos})
+    }
+}
+
+fn signed_in(exe: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let said = std::process::Command::new(exe).args(["auth", "status"]).creation_flags(claude::NO_WINDOW).stdin(std::process::Stdio::null()).output();
+    said.is_ok_and(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).is_ok_and(|v| v["loggedIn"] == true))
+}
+
+/// Answers that were given all at once. They go through the same questions, so the same rules hold.
+pub fn answers(v: &serde_json::Value, to: &Path, used: Option<&Path>) -> Result<()> {
+    let one = |k: &str| v[k].as_str().unwrap_or("").split(['\r', '\n']).collect::<Vec<_>>().join(" ").trim().to_string();
+    let owner = one("owner");
+    if owner.is_empty() {
+        bail!("Bạn chưa ghi tên.");
+    }
+    let roots: Vec<&str> = v["roots"].as_array().into_iter().flatten().filter_map(|r| r.as_str()).map(str::trim).filter(|r| !r.is_empty()).collect();
+    if let Some(bad) = roots.iter().find(|r| !Path::new(r).is_absolute() || !Path::new(r).is_dir() || r.contains([';', '\n'])) {
+        bail!("Không dùng được thư mục {bad}.");
+    }
+    let mut hours = vec![];
+    for k in ["brief", "digest"] {
+        let t = one(k);
+        let t = if t.is_empty() { "không".into() } else { t };
+        if time(&t).is_none() {
+            bail!("Giờ phải ghi kiểu 07:30.");
+        }
+        hours.push(t);
+    }
+    let old = to.is_file() || used.is_some_and(Path::is_file);
+    let roots = if roots.is_empty() && old { "không".into() } else { roots.join("; ") };
+    let names = one("names");
+    let lines = [if old { "có\n" } else { "" }.to_string(), owner.clone() + "\n", if names.is_empty() { owner } else { names } + "\n", one("job") + "\n", roots + "\n", hours[0].clone() + "\n", hours[1].clone() + "\n"].concat();
+    run(&mut lines.as_bytes(), &mut std::io::sink(), to, used, |_| Facts::default()).map(|_| ())
+}
+
 /// "7:5" is 07:05, "0" and "không" are never.
 pub fn time(text: &str) -> Option<String> {
     let t = text.trim().to_lowercase();

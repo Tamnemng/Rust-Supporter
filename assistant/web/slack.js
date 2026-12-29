@@ -59,15 +59,22 @@ const slackView = (x) => {
           if (l) put(l, m);
           const root = K.talks[n.chat]?.items.find((o) => o.ts === m.thread);
           if (root && !(newer(root.last, m.ts) || root.last === m.ts)) { root.replies = (root.replies || 0) + 1; root.last = m.ts; }
-          if (m.sub !== 'thread_broadcast') continue;
+          if (m.sub !== 'thread_broadcast') { if (!m.mine) heard(c, m); continue; }
         }
         if (K.talks[n.chat]) put(K.talks[n.chat].items, m);
         c.last = m.ts;
         if (m.mine) { c.unread = false; c.n = 0; c.read = m.ts; }
-        else { c.unread = true; if (c.kind === 'dm' || c.kind === 'group' || m.text.includes('<@' + K.me)) c.n = (c.n || 0) + 1; }
+        else { heard(c, m); c.unread = true; if (c.kind === 'dm' || c.kind === 'group' || m.text.includes('<@' + K.me)) c.n = (c.n || 0) + 1; }
       }
     }
     read();
+  }
+  /** In the app's own window a message for the owner is told as Slack would. The app stays quiet while Slack itself runs. */
+  function heard(c, m) {
+    const mine = m.text.includes('<@' + K.me), looked = !document.hidden && document.hasFocus() && ui.tab === 'slack' && ui.at.slack === c.id;
+    if (!window.RSP || c.muted || looked || !(mine || ((c.kind === 'dm' || c.kind === 'group') && !isReply(m)))) return;
+    const words = m.text.replace(/<@(\w+)(?:\|[^>]*)?>/g, (_, id) => '@' + (K.people.get(id)?.name || 'ai đó')).replace(/<[^>|]*\|([^>]*)>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').slice(0, 200);
+    window.RSP.told({ slack: true, title: c.kind === 'dm' ? c.name : `${K.people.get(m.user)?.name || m.who || ''} · ${c.name}`, body: words || 'đã gửi một file', to: 'slack/' + encodeURIComponent(c.id) });
   }
   function marked(m, name, on, mine, who) {
     m.marks ||= [];

@@ -68,8 +68,8 @@
     app.replaceChildren(el('div.lock', null, el('h1', null, title), el('p', null, words),
       el('p.txt', null, 'Lấy link: nhắn "web" cho trợ lý trong app điện thoại, hoặc chạy trên máy tính:'), el('pre', null, 'deskdive-assistant web')));
   }
-  if (!secret) return closed('DeskDive', 'Trang này cần link đầy đủ do trợ lý đưa.');
-  if (!crypto.subtle || !window.DecompressionStream) return closed('DeskDive', 'Trình duyệt này quá cũ. Bạn dùng Chrome, Edge, Firefox hoặc Safari bản mới nhé.');
+  if (!secret) return closed('RSP', 'Trang này cần link đầy đủ do trợ lý đưa.');
+  if (!crypto.subtle || !window.DecompressionStream) return closed('RSP', 'Trình duyệt này quá cũ. Bạn dùng Chrome, Edge, Firefox hoặc Safari bản mới nhé.');
 
   // ---- sealed talk with the computer ----
   const enc = new TextEncoder();
@@ -507,6 +507,14 @@
   const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, waiting, talk, head, pane, sect, flip, clock, day, ago, plain: words, look: () => look(), draw: (f) => draw(f),
     sent: (id) => { mineNow = mineNow.filter((m) => m.cid !== id); draw(); toEnd(); }, relist: () => { const [old, now] = [app.querySelector('.list .rows'), sl.list().at(-1)]; old?.replaceWith(now); } });
 
+  // ---- the app's own window, when this page is shown there ----
+  const fresh = { update: '' };
+  if (window.RSP) {
+    window.RSP.go = (to) => { const [tab, at] = to.split('/'); open(tab, tab === 'tasks' ? Number(at) : decodeURIComponent(at)); };
+    window.RSP.news = (v) => { fresh.update = v; draw(); };
+    window.RSP.ask('hello');
+  }
+
   // ---- drawing. Nothing is drawn anew under a finger, or the click would be lost ----
   let down = 0, due = false, forced = false, stamp = '', settled = false;
   addEventListener('pointerdown', () => { down = Date.now(); }, true);
@@ -515,7 +523,7 @@
     forced ||= !!force;
     if (down && Date.now() - down < 1500 && !force) { due = true; setTimeout(() => { if (due) draw(); }, 1600); return; }
     due = false;
-    if (!ready && !lost) return app.replaceChildren(el('div.lock', null, el('h1', null, 'DeskDive'), el('p', null, 'Đang nối với máy tính…')));
+    if (!ready && !lost) return app.replaceChildren(el('div.lock', null, el('h1', null, 'RSP'), el('p', null, 'Đang nối với máy tính…')));
     const at = ui.at[ui.tab], now = ui.tab + '/' + at, same = now === stamp;
     const n = needs().length, news = sl.K.on ? sl.news() : S.chats.filter(unread).length;
     const [old, body] = [app.querySelector('.list'), app.querySelector('.body')];
@@ -524,10 +532,11 @@
     const stick = chatty && (!same || !settled || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 60);
     const typing = document.activeElement?.matches?.('input,textarea,select') ? document.activeElement : null;
     const note = lost ? el('div.note', { role: 'alert' }, lost) : S.settings.locked ? el('div.note', null, 'Máy tính đang khoá: tin Slack và thao tác màn hình chờ tới khi mở khoá.') : null;
-    const nav = el('nav.nav', { 'aria-label': 'Các mục' }, el('div.brand', null, 'DeskDive'), TABS.map(([k, name]) => el('button', { 'aria-current': ui.tab === k ? 'page' : null, 'data-k': 'tab:' + k, onclick: () => open(k, null) }, name, k === 'tasks' && n ? el('span.badge', null, String(n)) : k === 'slack' && news ? el('span.badge', null, String(news)) : null)),
+    const nav = el('nav.nav', { 'aria-label': 'Các mục' }, el('div.brand', null, 'RSP'), TABS.map(([k, name]) => el('button', { 'aria-current': ui.tab === k ? 'page' : null, 'data-k': 'tab:' + k, onclick: () => open(k, null) }, name, k === 'tasks' && n ? el('span.badge', null, String(n)) : k === 'slack' && news ? el('span.badge', null, String(news)) : null)),
       el('div.foot', null, el('div', null, el('span.dot' + (lost ? '.off' : '')), lost ? 'Mất nối' : 'Đang nối · ' + (S.settings.version || '')),
-        'Notification' in window && Notification.permission === 'default' ? el('button.link', { onclick: async () => { await Notification.requestPermission(); draw(); } }, 'Bật thông báo') : null,
-        el('button.link', { onclick: async () => { if (await sure('Quên trình duyệt này?', 'Muốn vào lại thì cần link mới từ trợ lý.', 'Quên', true)) { vault.removeItem('dd-key'); localStorage.removeItem('dd-seen'); location.reload(); } } }, 'Quên trình duyệt này')));
+        fresh.update ? el('button.btn.go', { onclick: () => window.RSP.ask('update') }, fresh.update) : null,
+        !window.RSP && 'Notification' in window && Notification.permission === 'default' ? el('button.link', { onclick: async () => { await Notification.requestPermission(); draw(); } }, 'Bật thông báo') : null,
+        window.RSP ? null : el('button.link', { onclick: async () => { if (await sure('Quên trình duyệt này?', 'Muốn vào lại thì cần link mới từ trợ lý.', 'Quên', true)) { vault.removeItem('dd-key'); localStorage.removeItem('dd-seen'); location.reload(); } } }, 'Quên trình duyệt này')));
     const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'), flip('Tự sửa code', S.settings.autopilot, 'autopilot', 'Ai nhờ sửa lỗi thì trợ lý tự sửa trên nhánh riêng rồi báo kết quả. Đẩy lên server vẫn chờ bạn bấm.'),
       flip('Tự trả lời chat riêng', S.settings.auto_all, 'auto_all', 'Ai nhắn riêng cho bạn cũng được trả lời ngay bằng tên bạn, không hỏi lại.')] : null);
     const kids = MAINS[ui.tab](at).flat(9).filter(Boolean);
@@ -557,7 +566,7 @@
     settled = !chatty || !!opened || at === 'assistant' || at == null;
     stamp = now;
     forced = false;
-    document.title = (n ? `(${n}) ` : '') + 'DeskDive';
+    document.title = (n ? `(${n}) ` : '') + 'RSP';
   }
   const toEnd = () => { const b = app.querySelector('.body'); if (b) b.scrollTop = b.scrollHeight; };
 
@@ -568,7 +577,8 @@
       const k = t.task + ':' + t.rev;
       if (rung.has(k)) continue;
       rung.add(k);
-      if (first || !document.hidden || t.again || !('Notification' in window) || Notification.permission !== 'granted') continue;
+      if (window.RSP && !first && !t.again && !(document.hasFocus() && !document.hidden)) { window.RSP.told({ title: calm(t.heading), body: t.title, to: 'tasks/' + t.task }); continue; }
+      if (window.RSP || first || !document.hidden || t.again || !('Notification' in window) || Notification.permission !== 'granted') continue;
       try {
         const n = new Notification(calm(t.heading), { body: t.title, tag: 'task' + t.task });
         n.onclick = () => { focus(); open('tasks', t.task); n.close(); };
