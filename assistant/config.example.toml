@@ -1,0 +1,38 @@
+# Mẫu cấu hình trợ lý: chép thành config.toml rồi sửa. Khoá ghép với điện thoại nằm trong Windows Credential Manager, không ở đây.
+
+# Mọi repo git nằm trong các thư mục này (sâu tối đa 3 cấp) đều được Claude đọc.
+repo_roots = ['C:\work']
+# Bỏ repo khỏi danh sách, ví dụ: ["app-cu", "app - Copy"]
+exclude = []
+
+owner = "Nguyễn Văn An"
+names = ["An Nguyen", "Văn An"] # tên bạn trên Slack: ai nhắc tên này trong nhóm là tôi luôn hỏi bạn
+brief = "07:30"          # giờ gửi lịch trong ngày và việc chờ bạn mỗi sáng, "" = không gửi
+digest = "17:30"         # giờ gửi tóm tắt cuối ngày, "" = không gửi
+
+# Đọc thông báo Windows của các app có mã chứa chữ này. Thêm "MSTeams" nếu muốn cả Teams.
+notify_apps = ["slackdesktop"]
+ignore = []              # bỏ qua hội thoại có tên chứa chữ này, ví dụ ["#random"]
+# Điện thoại nối thẳng tới máy này qua đường hầm Cloudflare (không giới hạn số tin, không mở cổng nào trên máy).
+# Cần chương trình cloudflared. Để false thì mọi tin đi qua ntfy.sh như trước.
+host = true
+relay = "https://ntfy.sh" # dự phòng: báo địa chỉ mới của máy, và tin quan trọng khi đường hầm bị đứt
+
+debounce_secs = 10       # chờ người ta nhắn xong tối đa chừng này giây rồi phân tích
+idle_end_minutes = 60    # trả lời xong mà người ta im chừng này phút thì tự kết thúc việc
+relay_per_day = 250      # số tin tối đa mỗi ngày qua ntfy.sh (mức miễn phí), chỉ tính cho phần dự phòng
+max_triage_per_day = 500 # quá số này chỉ báo tin, không gọi Claude
+max_auto_per_chat = 100  # số câu tự trả lời tối đa mỗi ngày cho một người
+answer_questions = false # true: hỏi về code, logic trong chat riêng thì đọc code rồi trả lời luôn
+max_budget_usd = 3.0     # trần cho mỗi lần gọi Claude
+fix_minutes = 20
+# model = "sonnet"       # bỏ trống = model mặc định của Claude Code
+
+# Quyền của phiên Claude bạn prompt từ điện thoại (không ai bấm cho phép được):
+# "auto" = Claude tự xét từng lệnh, "acceptEdits" = chỉ tự sửa file, "plan" = chỉ đọc.
+session_mode = "auto"
+
+# Tuỳ chọn theo repo. Không khai báo "test" thì trợ lý sẽ nói rõ là chưa chạy test.
+# [repos."nhom/web"]
+# base = "origin/dev"
+# test = "npm ci && npm test"

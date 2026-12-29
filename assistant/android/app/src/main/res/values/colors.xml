@@ -1,0 +1,8 @@
+<resources>
+    <color name="icon_bg">#23211E</color>
+    <!-- Warm paper. UiTest checks that every text colour is readable on every background. -->
+    <color name="bg">#FAF8F3</color><color name="card">#F0ECE3</color><color name="code">#F3EFE7</color>
+    <color name="ink">#262420</color><color name="soft">#666157</color><color name="line">#DCD6C9</color>
+    <color name="accent">#A34A2A</color><color name="on_accent">#FFFFFF</color>
+    <color name="good">#3B6B38</color><color name="alert">#B02A37</color>
+</resources>

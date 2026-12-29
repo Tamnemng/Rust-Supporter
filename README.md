@@ -36,6 +36,10 @@
 
 </div>
 
+> **This repository** is a modified copy of [lymvista/DeskDive](https://github.com/lymvista/DeskDive) (MIT OR Apache-2.0), with a personal assistant added in [`assistant/`](assistant/README.md): a Windows background program, an Android app (`assistant/android`) and a web page with Slack in it.
+>
+> Repo này gồm ba phần trong một source: DeskDive (điều khiển máy tính, đã sửa), trợ lý chạy nền kèm Slack trên web, và app Android. Hướng dẫn tiếng Việt: [`assistant/README.md`](assistant/README.md). The install links below lead to the original project, not to this copy.
+
 DeskDive gives any AI model (or existing coding agent) low-latency screen observation, pointer/keyboard control, and click-through overlays with no Electron shell and no CUDA requirement. Physical mouse or keyboard input pauses execution immediately, and risky actions wait for a local `Confirm` click that external MCP clients cannot approve or bypass.
 
 ---

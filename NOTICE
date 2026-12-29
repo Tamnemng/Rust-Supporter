@@ -29,6 +29,18 @@ Steelman-Labs/dexter
 https://github.com/Steelman-Labs/dexter
 Visual motor observations and timed pointer actions. Apache-2.0.
 
+Assistant (assistant/)
+----------------------
+slaq
+Copyright (c) 2026 Daniele Baschieri
+https://github.com/DangerBlack/slaq
+How to sign in to Slack and speak its live connection. MIT.
+
+emoji-data
+Copyright (c) 2013 Cal Henderson
+https://github.com/iamcal/emoji-data
+Emoji names and pictures in assistant/web/emoji.tsv. MIT.
+
 Rust dependencies
 -----------------
 tiny-skia 0.12.0
@@ -123,3 +135,5 @@ THIRD_PARTY_LICENSES/wlr-protocols-MIT.txt
 THIRD_PARTY_LICENSES/zbus-MIT.txt
 THIRD_PARTY_LICENSES/zocket-MIT.txt
 THIRD_PARTY_LICENSES/hyper-util-MIT.txt
+THIRD_PARTY_LICENSES/slaq-MIT.txt
+THIRD_PARTY_LICENSES/emoji-data-MIT.txt

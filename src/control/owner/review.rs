@@ -6,6 +6,8 @@ use super::*;
 pub enum ReviewOrigin {
     PhysicalHud,
     PhysicalShortcut,
+    /// The owner's own device, through the program that started this process.
+    Away,
 }
 
 /// Evidence for one presentation of a review. Only control can mint it after
@@ -47,6 +49,8 @@ pub(super) struct Pending {
     pub(super) pin: Option<ResolvedAction>,
     entry: Option<TextEntryEvidence>,
     pub(super) entry_watch: Option<BoxFuture<'static, ReviewRejection>>,
+    /// The owner's answer from elsewhere.
+    pub(super) away: Option<BoxFuture<'static, Option<bool>>>,
     origin: ProposalOrigin,
     tool: Option<String>,
     external: bool,
@@ -120,6 +124,32 @@ impl Work {
 }
 
 impl Owner {
+    pub(super) fn review_time(&self) -> Duration {
+        match self.config.away {
+            Some(_) => crate::control::away::AWAY.max(self.config.review_timeout),
+            None => self.config.review_timeout,
+        }
+    }
+
+    pub(super) async fn away_answer(&mut self, answer: Option<bool>) {
+        let Some(pending) = self.pending.as_mut() else {
+            return;
+        };
+        pending.away = None;
+        let id = pending.prompt.review_id;
+        match answer {
+            Some(true) => self.activate_review(id, ReviewOrigin::Away).await,
+            Some(false) => {
+                let _ = self.cancel_review(id).await;
+            }
+            // Nobody else can answer, so it is as if only this computer had been asked.
+            None => {
+                let left = Instant::now() + self.config.review_timeout;
+                pending.prompt.deadline = pending.prompt.deadline.min(left);
+            }
+        }
+    }
+
     pub(super) fn propose(
         &mut self,
         update: Update,
@@ -175,7 +205,7 @@ impl Owner {
             NEXT_PRESENTATION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut work = self.work();
         work.capture_request = self.target_capture(&reply);
-        let timeout = self.config.review_timeout;
+        let timeout = self.review_time();
         let prompt = ReviewPrompt {
             presentation_id,
             review_id,
@@ -207,6 +237,7 @@ impl Owner {
             pin: None,
             entry: entry.clone(),
             entry_watch,
+            away: None,
             origin: reply.origin.clone(),
             tool: reply.tool.take(),
             external: reply.external,

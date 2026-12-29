@@ -434,7 +434,10 @@ impl Owner {
             let has_pending = self.pending.is_some();
             let can_request = self.job.is_none() && self.browser_check.is_none();
             let has_work = self.has_work();
-            let entry_watch = self.pending.as_mut().and_then(|p| p.entry_watch.as_mut());
+            let (entry_watch, away) = match self.pending.as_mut() {
+                Some(p) => (p.entry_watch.as_mut(), p.away.as_mut()),
+                None => (None, None),
+            };
             tokio::select! {
                 biased;
                 _ = async { tokio::time::sleep_until(deadline.unwrap()).await }, if deadline.is_some() => {
@@ -524,6 +527,9 @@ impl Owner {
                 },
                 reason = async { entry_watch.unwrap().await }, if can_request && entry_watch.is_some() => {
                     self.reject_review(reason).await;
+                }
+                answer = async { away.unwrap().await }, if can_request && away.is_some() => {
+                    self.away_answer(answer).await;
                 }
                 control = controls.recv() => match control {
                     Some(control) => self.control(control, &mut inputs).await,
@@ -1211,11 +1217,19 @@ impl Owner {
                 Err(error) => self.finish_step(reply, None, Err(error)),
             },
             Completion::Proposed(reply, result) => {
+                let (time, away) = (self.review_time(), self.config.away.clone());
+                let window = self.last.as_ref().and_then(|o| o.active_window.clone());
                 let result = result.map(|pin| {
                     // Both the trusted presentation and its HUD update have returned.
                     let pending = self.pending.as_mut().expect("active proposal");
-                    pending.prompt.deadline = Instant::now() + self.config.review_timeout;
+                    pending.prompt.deadline = Instant::now() + time;
                     pending.pin = Some(pin);
+                    // How many lines, because in a chat each new one may send what stands there.
+                    let lines = match &pending.update {
+                        Update::Ready(Action::Text(text)) => Some(text.split('\n').count()),
+                        _ => None,
+                    };
+                    pending.away = away.map(|a| Box::pin(a.ask(pending.prompt.clone(), window, lines)) as _);
                     if matches!(pending.update, Update::StillExport) {
                         self.still_notice = Some((StillExportNotice::Reviewing, Instant::now()));
                     }

@@ -374,7 +374,11 @@ async fn launch(
         )
     });
     let control = ControlHandle::start_with_runtime(
-        control::ControlConfig::from(&app),
+        control::ControlConfig {
+            // Only for the session its starter owns alone.
+            away: mcp.then(control::AwayReview::from_env).flatten(),
+            ..control::ControlConfig::from(&app)
+        },
         desktop.clone(),
         overlay.clone(),
         audio.clone(),

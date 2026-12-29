@@ -9887,3 +9887,119 @@ mod m1 {
         assert!(d.recorded().is_empty());
     }
 }
+
+/// Plays the program that asks the owner somewhere else. Returns what it was asked and answers with `word`.
+async fn away_control(io: &Arc<Harness>) -> (ControlHandle, tokio::net::TcpListener) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let away = deskdive::control::AwayReview::parse(&format!(
+        "{}/{}",
+        listener.local_addr().unwrap(),
+        "k".repeat(32)
+    ));
+    assert!(away.is_some());
+    let control = io
+        .start_with_config(ControlConfig { away, ..config() })
+        .await;
+    (control, listener)
+}
+
+async fn asked(listener: &tokio::net::TcpListener) -> (serde_json::Value, tokio::net::TcpStream) {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let mut line = String::new();
+    BufReader::new(&mut socket)
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    (serde_json::from_str(&line).unwrap(), socket)
+}
+
+#[tokio::test]
+async fn the_owner_can_allow_a_review_from_elsewhere() {
+    use tokio::io::AsyncWriteExt;
+    let io = Arc::new(Harness::default());
+    let (control, listener) = away_control(&io).await;
+    let id = review(&control, delete()).await;
+    let (v, mut socket) = asked(&listener).await;
+    assert_eq!(v["secret"], "k".repeat(32));
+    assert_eq!(v["step"]["kind"], "key");
+    assert_eq!(v["step"]["more"], serde_json::json!(["Shift", "Delete"]));
+    assert_eq!(control.status().await.unwrap().review_id, Some(id));
+    assert!(io.applied.lock().unwrap().is_empty());
+    socket
+        .write_all(format!("yes {}\n", v["presentation"]).as_bytes())
+        .await
+        .unwrap();
+    until_logged(&io, "apply").await;
+    assert_eq!(io.applied.lock().unwrap().len(), 1);
+    assert_eq!(control.status().await.unwrap().state, SessionState::Ready);
+}
+
+#[tokio::test]
+async fn a_no_from_elsewhere_cancels_and_a_foreign_answer_allows_nothing() {
+    use tokio::io::AsyncWriteExt;
+    for word in ["no", "yes 999999", "maybe", ""] {
+        let io = Arc::new(Harness::default());
+        let (control, listener) = away_control(&io).await;
+        let id = review(&control, delete()).await;
+        let (v, mut socket) = asked(&listener).await;
+        let answer = if word == "no" {
+            format!("no {}\n", v["presentation"])
+        } else {
+            format!("{word}\n")
+        };
+        socket.write_all(answer.as_bytes()).await.unwrap();
+        drop(socket);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let status = control.status().await.unwrap();
+        if word == "no" {
+            assert_eq!(
+                (status.state, status.review_id),
+                (SessionState::Paused, None)
+            );
+        } else {
+            // The card on this computer is still there and still works.
+            assert_eq!(status.review_id, Some(id));
+            assert!(io.applied.lock().unwrap().is_empty());
+            io.confirm(id);
+            until_logged(&io, "apply").await;
+        }
+        assert_eq!(io.applied.lock().unwrap().len(), usize::from(word != "no"));
+    }
+}
+
+#[tokio::test]
+async fn an_answer_on_the_computer_ends_the_question_elsewhere() {
+    use tokio::io::AsyncReadExt;
+    let io = Arc::new(Harness::default());
+    let (control, listener) = away_control(&io).await;
+    let id = review(&control, delete()).await;
+    let (_, mut socket) = asked(&listener).await;
+    io.confirm(id);
+    until_logged(&io, "apply").await;
+    let mut rest = [0; 8];
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), socket.read(&mut rest))
+            .await
+            .unwrap(),
+        Ok(0) | Err(_)
+    ));
+    assert_eq!(io.applied.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_screen_refuses_a_yes_from_elsewhere() {
+    use tokio::io::AsyncWriteExt;
+    let io = Arc::new(Harness::default());
+    let (control, listener) = away_control(&io).await;
+    review(&control, delete()).await;
+    let (v, mut socket) = asked(&listener).await;
+    io.window.store(77, Ordering::Relaxed);
+    socket
+        .write_all(format!("yes {}\n", v["presentation"]).as_bytes())
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(control.status().await.unwrap().state, SessionState::Paused);
+    assert!(io.applied.lock().unwrap().is_empty());
+}

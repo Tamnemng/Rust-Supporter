@@ -9,6 +9,7 @@ use tokio::{
     time::Instant,
 };
 
+mod away;
 pub mod block;
 mod canvas;
 pub mod claim;
@@ -28,6 +29,7 @@ pub use crate::models::ExchangeRef;
 pub use crate::surface::{
     SceneInvalidated, SurfaceBinding, SurfaceBindingRef, SurfaceGesture, SurfaceKind,
 };
+pub use away::AwayReview;
 pub use block::{ActionBlock, ActionBlockStep, BlockOutcome};
 pub use canvas::{AnnotationLayer, AnnotationLifecycle, AnnotationOwner};
 pub use claim::{ClaimError, DesktopClaim};
@@ -815,6 +817,8 @@ pub struct ControlConfig {
     /// Retained for source compatibility. Physical stop always uses 350 ms.
     pub double_escape_window: Duration,
     pub review_timeout: Duration,
+    /// Where the owner is asked too while a review waits.
+    pub away: Option<AwayReview>,
     pub model_timeout: Duration,
     pub capture: CaptureRequest,
 }
@@ -872,6 +876,7 @@ impl From<&crate::config::ControlSettings> for ControlConfig {
             deadband_px: 6.,
             double_escape_window: DOUBLE_ESCAPE_WINDOW,
             review_timeout: Duration::from_secs(10),
+            away: None,
             model_timeout: Duration::from_secs(settings.model_timeout_secs.unwrap_or(60)),
             capture: CaptureRequest {
                 monitor_id: settings.monitor_id.clone(),

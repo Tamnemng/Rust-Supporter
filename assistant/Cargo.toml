@@ -1,0 +1,36 @@
+[package]
+name = "deskdive-assistant"
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Notification triage, phone approval and bug-fix assistant (personal companion to DeskDive)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+aes-gcm = "0.10"
+anyhow = "1"
+base64 = "0.22"
+clipboard-win = "5"
+flate2 = "1"
+futures = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+keyring = { version = "3", features = ["windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream"] }
+qrcode = { version = "0.14", default-features = false }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri-winrt-notification = "0.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "process", "io-util", "io-std", "net", "fs", "signal"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
+toml = "1"
+windows = { version = "0.62", features = ["Foundation_Collections", "UI_Notifications_Management", "UI_Notifications", "ApplicationModel", "Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Power", "Win32_System_JobObjects", "Win32_Security", "Win32_System_RemoteDesktop", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole"] }
+
+[dev-dependencies]
+tempfile = "3"

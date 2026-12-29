@@ -1,0 +1,5 @@
+target/
+DeskDive.apk
+DeskDive-*.apk
+config.toml
+config.toml.bak

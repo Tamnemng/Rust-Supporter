@@ -1,0 +1,6 @@
+<resources>
+    <color name="bg">#1A1917</color><color name="card">#272522</color><color name="code">#22201D</color>
+    <color name="ink">#ECE8DF</color><color name="soft">#ABA598</color><color name="line">#403D37</color>
+    <color name="accent">#E08D6D</color><color name="on_accent">#20120C</color>
+    <color name="good">#93BF8C</color><color name="alert">#FF8F98</color>
+</resources>
