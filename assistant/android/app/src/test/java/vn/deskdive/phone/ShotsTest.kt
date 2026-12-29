@@ -151,7 +151,7 @@ class ShotsTest {
         s.store.apply(J("type" to "context", "sid" to "s1", "task" to 12, "used" to 126_000, "max" to 200_000, "model" to "claude-opus-5-6"))
         s.store.apply(J("type" to "context", "sid" to "s3", "used" to 185_000, "max" to 200_000, "model" to "claude-opus-5-6"))
         s.store.apply(J("type" to "msg", "mid" to 900, "chat" to "Lê Văn Trọng", "how" to "in", "text" to "Anh duyệt $pr giúp em, file Store.kt sửa rồi", "at" to now, "direct" to true))
-        s.store.apply(J("type" to "msg", "mid" to 901, "chat" to "Lê Văn Trọng", "how" to "me", "text" to "Ok, em xem thêm congtyabc.atlassian.net/jira/browse/X-1", "at" to now + 1, "direct" to true))
+        s.store.apply(J("type" to "msg", "mid" to 901, "chat" to "Lê Văn Trọng", "how" to "me", "text" to "Ok, em xem thêm kholon.atlassian.net/jira/browse/X-1", "at" to now + 1, "direct" to true))
         s.a.open("chat:Lê Văn Trọng"); s.shot("$name-31-link"); check(s)
         s.tap("Lượt dùng Claude: Tuần đã dùng 76%"); s.shot("$name-31-luot-dung", ShadowDialog.getLatestDialog().window!!.decorView); s.tap("Thôi")
         s.a.open("session:s1"); s.shot("$name-31-ngu-canh"); check(s)

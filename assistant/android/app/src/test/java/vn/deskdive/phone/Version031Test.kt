@@ -107,7 +107,7 @@ class Version031Test {
     @Test fun addressesAreFoundAndFileNamesAreNot() {
         fun found(s: String) = Links.find(s).map { it.second }
         mapOf(
-            pr to "https://$pr", "xem congtyabc.atlassian.net/jira/browse/X-1, nhé" to "https://congtyabc.atlassian.net/jira/browse/X-1",
+            pr to "https://$pr", "xem kholon.atlassian.net/jira/browse/X-1, nhé" to "https://kholon.atlassian.net/jira/browse/X-1",
             "PR:($pr)." to "https://$pr", "https://vi.wikipedia.org/wiki/Kho_(hàng)." to "https://vi.wikipedia.org/wiki/Kho_(hàng)", "Https://a.vn/x" to "Https://a.vn/x",
             "http://192.168.1.5:3000/a?b=1&c=2#d" to "http://192.168.1.5:3000/a?b=1&c=2#d", "vào congtyabc.com.vn đi" to "https://congtyabc.com.vn", "demo.kho.dev" to "https://demo.kho.dev",
             "vn.linkedin.com/in/x" to "https://vn.linkedin.com/in/x", "zalo.me/123" to "https://zalo.me/123", "Bitbucket.org/a" to "https://Bitbucket.org/a", "“https://a.vn/b”" to "https://a.vn/b",
@@ -131,8 +131,8 @@ class Version031Test {
         s.store.apply(J("type" to "msg", "mid" to 700, "chat" to person, "how" to "in", "text" to "anh duyệt $pr giúp", "at" to now(), "direct" to true))
         s.a.open("chat:$person"); s.settle()
         touch(s, "bitbucket"); assertEquals("https://$pr", opened())
-        s.type("ok congtyabc.atlassian.net/jira/browse/X-1"); s.tap("Gửi")
-        touch(s, "congtyabc"); assertEquals("https://congtyabc.atlassian.net/jira/browse/X-1", opened())
+        s.type("ok kholon.atlassian.net/jira/browse/X-1"); s.tap("Gửi")
+        touch(s, "kholon"); assertEquals("https://kholon.atlassian.net/jira/browse/X-1", opened())
         touch(s, "ok "); assertNull(opened()) // beside the link
         s.store.put("session:s3", "claude", "Xong: [PR]($pr)"); s.store.put("session:s3", "tool", "WebFetch\thttps://docs.rs/axum và một đoạn rất dài để dòng này gập lại được")
         s.a.open("session:s3"); s.settle()
