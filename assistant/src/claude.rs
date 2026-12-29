@@ -67,6 +67,8 @@ pub enum Mode {
     Work,
     /// Only thinks about what is in the prompt: no tools at all.
     Learn,
+    /// Says yes or no to one command of a session, from the command alone: no tools at all.
+    Judge,
 }
 
 impl Mode {
@@ -77,6 +79,7 @@ impl Mode {
             Mode::Edit => "Sửa code",
             Mode::Desktop => "Thao tác máy",
             Mode::Learn => "Tự học",
+            Mode::Judge => "Xét quyền",
             Mode::Work => "Việc khác",
         }
     }
@@ -168,6 +171,10 @@ fn learn_schema() -> Value {
             "properties":{"text":{"type":"string"},"from":{"type":"array","items":{"type":"integer"}}}}}}})
 }
 
+fn judge_schema() -> Value {
+    json!({"type":"object","additionalProperties":false,"required":["why","allow"],"properties":{"why":{"type":"string"},"allow":{"type":"boolean"}}})
+}
+
 fn fix_schema() -> Value {
     json!({"type":"object","additionalProperties":false,
         "properties":{"summary":{"type":"string"},"draft":{"type":"string"},"question":{"type":"string"}},
@@ -215,19 +222,20 @@ impl Claude {
             .args(["--tools", match mode {
                 Mode::Read => "Read,Grep,Glob",
                 Mode::Edit => "Read,Grep,Glob,Edit,Write",
-                Mode::Desktop | Mode::Learn => "",
+                Mode::Desktop | Mode::Learn | Mode::Judge => "",
                 Mode::Work => "Read,Grep,Glob,Edit,Write,WebSearch,WebFetch",
             }])
             .args(["--disallowedTools", &secrets()])
             .args(["--json-schema", &match mode {
                 Mode::Read => triage_schema(),
                 Mode::Learn => learn_schema(),
+                Mode::Judge => judge_schema(),
                 Mode::Work => work_schema(),
                 _ => fix_schema(),
             }.to_string()])
             .args(["--max-budget-usd", &self.budget.to_string()]);
         match mode {
-            Mode::Read | Mode::Learn => {}
+            Mode::Read | Mode::Learn | Mode::Judge => {}
             Mode::Edit => {
                 c.args(["--permission-mode", "acceptEdits"]);
             }
@@ -242,7 +250,10 @@ impl Claude {
                 c.args(["--mcp-config", &mcp.to_string()]).args(["--allowedTools", "mcp__deskdive"]);
             }
         }
-        if let Some(m) = &self.model {
+        if mode == Mode::Judge {
+            // Asked in the middle of the work, so it has to be quick.
+            c.args(["--model", "sonnet"]);
+        } else if let Some(m) = &self.model {
             c.args(["--model", m]);
         }
         for d in dirs {

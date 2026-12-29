@@ -1075,6 +1075,18 @@ impl App {
                 s.upload(chat, thread, &name, data, text(v, "text")).await?;
                 json!({"ok":true})
             }
+            // Everything that comes from this chat is the assistant's, from beginning to end.
+            "full" => {
+                let (title, ..) = self.slack_as_heard(chat, &json!({"ts":"1.0"}))?;
+                if title.trim().is_empty() {
+                    bail!("tôi không thấy chat này");
+                }
+                let on = v["on"] == true;
+                self.db().set_meta(&format!("fullchat:{title}"), if on { "1" } else { "" })?;
+                self.tell(&if on { format!("🤝 Đã nhận lo 100% việc mới từ {title}. Merge, deploy, ghi database tôi vẫn hỏi bạn.") } else { format!("Đã thôi giao 100% cho {title}. Việc mới từ đó lại hỏi bạn như trước.") }).await?;
+                self.web.ring();
+                json!({"ok":true})
+            }
             "edit" => { let words = s.state().written(text(v, "text")); s.call("chat.update", &[("channel", chat), ("ts", ts), ("text", &words)]).await?; json!({"ok":true}) }
             "delete" => { s.call("chat.delete", &[("channel", chat), ("ts", ts)]).await?; json!({"ok":true}) }
             "react" => {

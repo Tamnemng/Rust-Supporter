@@ -1573,6 +1573,22 @@ impl App {
             }
             return Ok(());
         }
+        // An answer that leaves something open is asked about again, until it is clear.
+        if !told && full && self.db().on(&format!("waits:{id}"))?
+            && let Ok(v) = &result
+            && v["kind"] == "reply"
+        {
+            let words = s(v, "auto");
+            if !words.trim().is_empty() && !leaks(&words) {
+                if self.asks_again(&t, words.trim()).await? {
+                    return Ok(());
+                }
+                if self.db().get(id)?.rev != t.rev {
+                    return Ok(());
+                }
+                self.say(&t, "✋ Tôi đã hỏi lại nhiều lần mà vẫn chưa rõ, nên việc này cần bạn nói chuyện với họ giúp. Có câu trả lời thì nhắn vào đây, tôi làm tiếp.").await?;
+            }
+        }
         self.show_usage().await;
         let limit = result.as_ref().is_err_and(|e| e.to_string().starts_with(LIMIT));
         let known = {
@@ -2523,7 +2539,7 @@ impl App {
             open.into_iter().map(|x| x.1).chain(done).collect::<Vec<_>>().join("\n")
         };
         let asked: Vec<_> = self.waiting_here(t)?.into_iter()
-            .map(|(o, what)| format!("#{} {} (đã nhắn hỏi ở đây và đang chờ trả lời)\n  câu đã hỏi: {}\n  Tin này trả lời câu đó, dù ngắn, thì about = {}.", o.id, entry(&o.title), data(&crate::learn::cut(&entry(&what), 600)), o.id)).collect();
+            .map(|(o, what)| format!("#{} {} (đã nhắn hỏi ở đây và đang chờ trả lời)\n  câu đã hỏi: {}\n  Tin này trả lời câu đó, dù ngắn hay chưa đủ rõ, hoặc hỏi ngược lại về câu đó, thì about = {}. Chỉ hẹn trả lời sau thì about = 0.", o.id, entry(&o.title), data(&crate::learn::cut(&entry(&what), 600)), o.id)).collect();
         let open = if asked.is_empty() { open } else { format!("{}\n{open}", asked.join("\n")) };
         let orders_none = self.db().owner_did(t.id, "dặn")?.is_empty();
         // The message was put with a task by its time only. What that task is about, and what is new, to tell them apart by.
@@ -2637,7 +2653,7 @@ impl App {
         };
         let order = if !full { order } else {
             let asked = self.db().meta(&format!("asks:{}", t.id))?.filter(|x| !x.is_empty());
-            let asked = asked.map_or(String::new(), |x| format!("\n<da_hoi>\n{}\n</da_hoi>\nPhiên Claude đang làm việc này đã nhắn hỏi câu đó và đang chờ. Tin mới trả lời được thì kind = session, plan = câu trả lời đó và làm tiếp phần còn lại. Tin mới chưa trả lời (hẹn trả lời sau, chỉ ok) thì kind = fyi, ended = false.", data(&x)));
+            let asked = asked.map_or(String::new(), |x| format!("\n<da_hoi>\n{}\n</da_hoi>\nPhiên Claude đang làm việc này đã nhắn hỏi câu đó và đang chờ. Đối chiếu từng ý đã hỏi với lời họ nói rồi chọn MỘT trong ba:\n- Đã rõ hết, đủ để làm: kind = session, plan = các câu trả lời đó và làm tiếp phần còn lại.\n- Có trả lời nhưng còn thiếu ý, mơ hồ, trái nhau, hoặc họ hỏi ngược lại: kind = reply, auto = câu nhắn tiếp cho họ, chỉ đúng chỗ còn chưa rõ, kèm đề xuất để họ chỉ cần gật; họ hỏi ngược lại thì trả lời luôn nếu biết chắc. ended = false.\n- Chưa trả lời (hẹn trả lời sau, chỉ ok đã nhận, nói chuyện khác): kind = fyi, ended = false.", data(&x)));
             format!("{order}\n{}{asked}", crate::full::TRIAGE)
         };
         // What `order` shows of the task when there is an instruction.

@@ -201,3 +201,12 @@ Rủi ro còn lại, bạn nên biết:
 ## Nguồn
 
 Cách nói chuyện với Slack học từ [slaq](https://github.com/DangerBlack/slaq) (MIT, Daniele Baschieri). Tên emoji lấy từ [emoji-data](https://github.com/iamcal/emoji-data) (MIT, Cal Henderson). Giấy phép đầy đủ ở `THIRD_PARTY_LICENSES` của thư mục gốc.
+
+## Giao 100%
+
+Bật cho mọi việc (tab Việc), cho một việc (nút trên thẻ), hoặc cho một chat Slack: mở chat trong bản web, bấm 🤖 Trợ lý, bật "Giao 100% việc mới từ đây". Trong kênh thì chỉ nhận việc có nhắc tên bạn.
+
+- Chưa rõ thì trợ lý nhắn hỏi đúng người, rồi tắt hẳn phiên. Có tin mới thì đối chiếu với từng câu đã hỏi: rõ hết thì chạy lại và làm tiếp, chưa rõ thì hỏi lại đúng chỗ đó (tối đa 5 lần, rồi báo bạn).
+- Sau `nudge_hours` giờ (mặc định 4) mà chưa ai trả lời thì nhắc lại trong giờ làm việc, tối đa 3 lần, mỗi ngày một lần.
+- Lệnh cần quyền thì một lượt Claude riêng, không có công cụ nào, đọc lệnh rồi quyết. Lệnh nào được tự cho phép đều ghi trong nhật ký của việc.
+- Luôn hỏi bạn: merge PR, deploy, ghi database, push lên nhánh chung, ghi đè hoặc xoá thứ khó lấy lại, file chứa mật khẩu, đổi cài đặt máy, gõ chữ trên màn hình.

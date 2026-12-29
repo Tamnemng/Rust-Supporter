@@ -93,6 +93,7 @@ pub async fn rig(kind: &'static str) -> Rig {
                     json!({"summary":"đổi dấu","draft":"Đã sửa","question":""})
                 }
                 Mode::Learn => json!({"habits":[]}),
+                Mode::Judge => json!({"allow":false,"why":"không chắc"}),
                 Mode::Work => {
                     std::fs::write(cwd.join("bao-cao.md"), "# xong").unwrap();
                     if prompt.contains("KẸT") && !prompt.contains("LÀM LUÔN") { return json!({"summary":"","draft":"","question":"năm nào?","file":""}); }

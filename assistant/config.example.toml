@@ -19,6 +19,7 @@ host = true
 relay = "https://ntfy.sh" # dự phòng: báo địa chỉ mới của máy, và tin quan trọng khi đường hầm bị đứt
 
 debounce_secs = 10       # chờ người ta nhắn xong tối đa chừng này giây rồi phân tích
+nudge_hours = 4          # Giao 100%: hỏi người ta mà chừng này giờ chưa ai trả lời thì nhắc lại (giờ làm việc, tối đa 3 lần), 0 = không nhắc
 idle_end_minutes = 60    # trả lời xong mà người ta im chừng này phút thì tự kết thúc việc
 relay_per_day = 250      # số tin tối đa mỗi ngày qua ntfy.sh (mức miễn phí), chỉ tính cho phần dự phòng
 max_triage_per_day = 500 # quá số này chỉ báo tin, không gọi Claude

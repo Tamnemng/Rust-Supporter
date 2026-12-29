@@ -149,14 +149,22 @@ impl App {
     pub async fn permits(&self, task: i64, mut asked: tokio::sync::mpsc::UnboundedReceiver<crate::sessions::Permit>) {
         while let Some(p) = asked.recv().await {
             // Handed over from beginning to end, with these steps in it.
-            if self.full_id(task) && crate::full::allowed(&p.command) {
-                if self.db().log(task, "trợ lý", "tự cho phép (chủ đã giao 100%)", &p.command).is_ok() {
-                    let _ = p.answer.send(true);
+            let mut why = String::new();
+            if self.full_id(task) {
+                match self.judged(task, &p).await {
+                    // It may have been taken back meanwhile.
+                    Ok(said) if self.full_id(task) => {
+                        if self.db().log(task, "trợ lý", "tự cho phép (chủ đã giao 100%)", &crate::sessions::cover(&format!("{said}\n{}", p.command), false)).is_ok() {
+                            let _ = p.answer.send(true);
+                        }
+                        continue;
+                    }
+                    Ok(_) => {}
+                    Err(x) => why = format!("Tôi không tự cho phép vì: {x}\n\n"),
                 }
-                continue;
             }
             let code = changes(&p.command, &p.cwd).await;
-            match self.permit(task, format!("{}{code}", p.text), PATIENCE).await {
+            match self.permit(task, format!("{why}{}{code}", p.text), PATIENCE).await {
                 Ok(Some(yes)) => drop(p.answer.send(yes)),
                 // Dropped without a word, which counts as a no.
                 Ok(None) => {}

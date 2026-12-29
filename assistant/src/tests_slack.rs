@@ -261,6 +261,13 @@ async fn a_browser_reads_and_writes_slack() {
     assert_eq!((task.channel.as_str(), task.quote.as_str()), ("kho-dev", "[BA] Minh: sửa giúp nút Lưu (https://x.vn/a) & báo @Tum"));
     ask(json!({"what":"take","chat":"CDEV","ts":"101.000001","thread":"100.000001","text":"","full":true})).await.unwrap();
     soon("giao 100%", || r.app.full_id(t)).await;
+
+    // A whole chat is handed over, by the name its messages come under.
+    ask(json!({"what":"full","chat":"DLAN","on":true})).await.unwrap();
+    assert_eq!(r.app.db().flagged("fullchat:").unwrap(), ["Lan Vu"]);
+    ask(json!({"what":"full","chat":"DLAN","on":false})).await.unwrap();
+    assert!(r.app.db().flagged("fullchat:").unwrap().is_empty());
+    assert!(ask(json!({"what":"full","chat":"DKHONGCO","on":true})).await.is_err());
 }
 
 #[test]
@@ -299,6 +306,12 @@ async fn slack_demo() {
             v["client_msg_id"] = json!(format!("by-{who}"));
             f.says(v);
         } }
+        if n == 5 && std::env::var_os("SLACK_WAITS").is_some() {
+            let db = r.app.db();
+            let id = db.create("Lan Vu", "Lan Vu").unwrap();
+            db.0.execute("UPDATE tasks SET status='fixed', kind='session', title='Sửa nút Lưu KHO-1', target='Lan Vu', summary='⏳ Đã hỏi Lan Vu, có trả lời là tôi làm tiếp.' WHERE id=?", [id]).unwrap();
+            for (k, v) in [("full", "1"), ("waits", "Lan Vu"), ("asks", "dạ KHO-1 tính theo lô hay theo kệ ạ? e đề xuất theo lô")] { db.set_meta(&format!("{k}:{id}"), v).unwrap(); }
+        }
         if n == 6 { let t = crate::sessions::now() / 1000; f.says(msg("DLAN", "ULAN", &format!("{t}.000001"), "em ơi <@UME> xem *gấp* giúp chị `don_48213` nha :pray:\n&gt; lỗi khi lưu\n```SELECT 1```")); }
     }
 }

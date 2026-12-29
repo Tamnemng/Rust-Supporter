@@ -267,6 +267,11 @@ impl App {
         for (t, at) in db.recent_tasks(30)? {
             let mut c = self.shown(&t);
             c["at"] = json!(at * 1000);
+            c["full"] = json!(db.full(t.id));
+            if let Some(place) = db.meta(&format!("waits:{}", t.id))?.filter(|x| !x.is_empty() && t.status != "closed") {
+                c["waits_in"] = json!(place.split('|').next());
+                c["asked"] = json!(db.meta(&format!("asks:{}", t.id))?.unwrap_or_default());
+            }
             if t.status == "closed" {
                 // Read when it is opened.
                 (c["body"], c["copy"]) = (json!(""), json!(""));
@@ -276,7 +281,7 @@ impl App {
         let mut agenda = db.agenda("")?;
         // The time it was made would make it new at every look.
         agenda["at"] = json!(0);
-        let settings = json!({"autopilot":db.flag("autopilot")?,"auto_all":db.flag("auto_all")?,"full":db.flag("full")?,"status":db.meta("status")?.unwrap_or_default(),"version":env!("CARGO_PKG_VERSION"),
+        let settings = json!({"autopilot":db.flag("autopilot")?,"auto_all":db.flag("auto_all")?,"full":db.flag("full")?,"full_chats":db.flagged("fullchat:")?,"status":db.meta("status")?.unwrap_or_default(),"version":env!("CARGO_PKG_VERSION"),
             "locked":!direct && crate::sender::locked(),"owner":self.cfg.owner,"folders":self.cfg.scan().into_iter().map(|r| r.name).collect::<Vec<_>>()});
         Ok(vec![
             ("tasks", json!(tasks)), ("chats", json!(db.web_chats()?)), ("threads", json!(db.threads()?.iter().map(crate::flow::thread_json).collect::<Vec<_>>())),

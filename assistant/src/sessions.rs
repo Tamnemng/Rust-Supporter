@@ -219,6 +219,7 @@ impl Sessions {
             let _ = stdin.write_all(&user(text)).await;
             // Claude echoes each message when it takes it in, so an answer counts only when none is left waiting.
             let (mut waiting, mut sent, mut last) = (1, 1, None);
+            let mut turned = vec![];
             let v = loop {
                 tokio::select! {
                     // An answer came, a message was never echoed, and Claude has gone quiet.
@@ -236,6 +237,7 @@ impl Sessions {
                         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                         self.seen.line(&v);
                         self.seen.spent(if look_only { "Tra code" } else { "Phiên Claude" }, &v);
+                        turned.extend(turned_away(&v));
                         match v["type"].as_str() {
                             Some("control_request") if v["request"]["subtype"] == "can_use_tool" => {
                                 let (r, answered) = (&v["request"], answered.clone());
@@ -277,14 +279,17 @@ impl Sessions {
             drop(stdin);
             // Lets Claude save the conversation before it is let go.
             if tokio::time::timeout(Duration::from_secs(20), child.wait()).await.is_ok() {
-                // A server or an app it opened for the owner stays. Only stopping the run ends those too.
-                job.release();
+                // A server or an app it opened for the owner stays. Stopping the run ends those too, and so does waiting for
+                // somebody's answer, which can take days.
+                if !v["result"].as_str().is_some_and(|x| x.contains("<hoi_ho>")) {
+                    job.release();
+                }
             }
             if v["is_error"] == true || v["subtype"].as_str().is_some_and(|s| s != "success") {
                 bail!(explain(v["result"].as_str().or(v["subtype"].as_str()).unwrap_or("không rõ")));
             }
             let mut answer = v["result"].as_str().filter(|x| !x.trim().is_empty()).unwrap_or(SILENT).to_string();
-            let denied = v["permission_denials"].as_array().map_or(0, Vec::len);
+            let denied = v["permission_denials"].as_array().into_iter().flatten().filter(|d| !turned.iter().any(|t| d["tool_use_id"] == **t)).count();
             if denied > 0 {
                 answer += &format!("\n\n⚠️ {denied} {BLOCKED}");
             }
@@ -337,6 +342,13 @@ impl Sessions {
     pub fn stop(&self, key: &str) -> bool {
         self.running.lock().unwrap().remove(key).is_some_and(|l| l.stop.send(()).is_ok())
     }
+}
+
+/// Steps that a hook of the project itself stopped. Claude is told what to use instead, so nobody's yes was missing.
+pub fn turned_away(v: &Value) -> Vec<String> {
+    v["message"]["content"].as_array().into_iter().flatten()
+        .filter(|b| v["type"] == "user" && b["type"] == "tool_result" && b["is_error"] == true && b["content"].to_string().contains("hook error"))
+        .map(|b| s_of(&b["tool_use_id"])).collect()
 }
 
 /// End of the answer when Claude wanted to do things it may not do without someone at the computer.

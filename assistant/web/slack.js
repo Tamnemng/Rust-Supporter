@@ -229,7 +229,8 @@ const slackView = (x) => {
 
   // ---- names that the assistant uses for a chat ----
   const called = (c) => { const p = K.people.get(c.user); return [names[c.id], ...(c.kind === 'dm' ? [p?.name, p?.real] : [c.name, '#' + c.name])].filter(Boolean); };
-  const tasksOf = (c) => S.tasks.filter((t) => t.status !== 'closed' && (t.thread?.startsWith(c.id + ':') || called(c).includes(t.channel) || called(c).includes(t.chat)));
+  const tasksOf = (c) => S.tasks.filter((t) => t.status !== 'closed' && (t.thread?.startsWith(c.id + ':') || called(c).includes(t.channel) || called(c).includes(t.chat) || called(c).includes(t.waits_in)));
+  const pending = (c) => S.tasks.filter((t) => t.waits_in && called(c).includes(t.waits_in));
   const title = (c) => (c.kind === 'channel' ? '# ' : c.kind === 'private' ? '🔒 ' : '') + c.name;
 
   // ---- the assistant, from a message ----
@@ -398,7 +399,8 @@ const slackView = (x) => {
     if (!c) return x.pane(x.head('Slack', K.team || ''), el('p.empty', null, 'Chọn một cuộc trò chuyện.'));
     const n = tasksOf(c), wait = n.filter(x.waits).length, typing = K.typing[at];
     return x.pane(x.head(title(c), c.kind === 'dm' ? K.people.get(c.user)?.real || '' : c.topic, el('button.btn' + (wait ? '.go' : ''), { onclick: () => { K.side = K.side?.ai ? null : { chat: at, ai: true }; x.draw(true); } }, '🤖 Trợ lý' + (wait ? ` (${wait})` : ''))),
-      [t ? t.more ? el('button.link', { onclick: () => older(at) }, 'Xem tin cũ hơn') : null : el('p.empty', null, 'Đang mở…'), t ? talk(at, t.items) : null, x.talk(x.waiting('sl:' + at)), typing && !typing.thread && Date.now() - typing.at < 6000 ? el('p.sys', null, typing.who + ' đang gõ…') : null], writer(at, '', 'Nhắn ' + c.name));
+      [t ? t.more ? el('button.link', { onclick: () => older(at) }, 'Xem tin cũ hơn') : null : el('p.empty', null, 'Đang mở…'), t ? talk(at, t.items) : null, x.talk(x.waiting('sl:' + at)), typing && !typing.thread && Date.now() - typing.at < 6000 ? el('p.sys', null, typing.who + ' đang gõ…') : null,
+        pending(c).map((t) => el('div.card.hold', null, el('b', null, `⏳ Việc #${t.task} đang chờ trả lời ở đây`), el('p', null, t.asked), el('p.dim', null, 'Phiên đã tắt hẳn. Có tin là chạy lại: rõ rồi thì làm, chưa rõ thì hỏi tiếp.'), el('button.link', { onclick: () => x.open('tasks', t.task) }, 'Mở việc này')))], writer(at, '', 'Nhắn ' + c.name));
   }
   function side(at) {
     const s = K.side, c = K.chats.get(s?.chat);
@@ -409,10 +411,14 @@ const slackView = (x) => {
       return { key: k, kids: [el('div.head', null, el('div', null, el('h1', null, 'Thread'), el('p', null, title(c))), close), el('div.body', null, el('div.col', null, known ? x.flip('Tự trả lời thread này', known.auto, 'auto_thread', 'Có tin mới trong thread này, trợ lý trả lời ngay bằng tên bạn, không hỏi lại.', { key: k }) : null,
         items ? talk(at, items, true) : el('p.empty', null, 'Đang mở…'), x.talk(x.waiting('th:' + s.th + ':' + at)), S.tasks.filter((t) => t.thread === k && x.waits(t)).map((t) => x.cardOf(t)))), writer(at, s.th, 'Trả lời thread')] };
     }
-    const tasks = tasksOf(c).sort((a, b) => x.waits(b) - x.waits(a) || b.at - a.at), direct = S.chats.find((o) => o.direct && called(c).includes(o.chat)), first = tasks[0];
+    const tasks = tasksOf(c).sort((a, b) => x.waits(b) - x.waits(a) || b.at - a.at), direct = S.chats.find((o) => o.direct && called(c).includes(o.chat)), first = tasks[0], all = called(c).some((n) => S.settings.full_chats?.includes(n));
     return { key: at + ':ai', kids: [el('div.head', null, el('div', null, el('h1', null, 'Trợ lý'), el('p', null, title(c))), close), el('div.body', null, el('div.col', null,
       direct ? x.flip('Tự trả lời ' + c.name, direct.auto, 'auto', `Có tin mới từ ${c.name}, trợ lý trả lời ngay bằng tên bạn, không hỏi lại. Việc cần làm vẫn chờ bạn duyệt.`, { chat: direct.chat }) : null,
-      tasks.length ? tasks.map((t) => el('div', null, x.cardOf(t), el('button.link', { onclick: () => x.open('tasks', t.task) }, 'Mở việc này'))) : el('p.empty', null, 'Chưa có việc nào từ đây. Rê chuột vào một tin (trên điện thoại thì chạm vào tin) rồi bấm 🤖 để giao.'), x.talk(x.waiting('ai:' + at)))),
+      el('button.flip', { role: 'switch', 'aria-checked': String(all), onclick: async () => {
+        if (!all && !await x.sure('Giao 100% việc từ ' + c.name + '?', (c.kind === 'dm' ? 'Việc mới' : 'Việc mới có nhắc tên bạn') + ' ở đây thì trợ lý tự lo bằng tên bạn: trả lời, hỏi lại tới khi rõ, sửa code, tạo PR. Bạn chỉ duyệt code. Merge, deploy, ghi database vẫn hỏi bạn.', 'Giao 100%')) return;
+        await tried(() => ask({ what: 'full', chat: at, on: !all }));
+      } }, el('span', null, 'Giao 100% việc mới từ đây'), el('i')),
+      tasks.length ? tasks.map((t) => el('div', null, x.cardOf(t), t.full ? el('p.lab', null, '🤝 Đang giao 100% · ', el('button.link', { onclick: () => x.tell({ type: 'text', task: t.task, text: 'bỏ giao 100%', id: crypto.randomUUID() }) }, 'Thôi giao')) : null, el('button.link', { onclick: () => x.open('tasks', t.task) }, 'Mở việc này'))) : el('p.empty', null, 'Chưa có việc nào từ đây. Rê chuột vào một tin (trên điện thoại thì chạm vào tin) rồi bấm 🤖 để giao.'), x.talk(x.waiting('ai:' + at)))),
       x.composer('ai:' + at, first ? 'Dặn thêm về việc #' + first.task : 'Giao việc cho trợ lý', (text, id, bad) => x.tell(first ? { type: 'text', task: first.task, text, id } : { type: 'text', text: `${text}\n(Tôi đang xem cuộc trò chuyện "${c.name}" trên Slack.)`, id }, bad))] };
   }
   const news = () => [...K.chats.values()].reduce((n, c) => n + (c.muted ? 0 : c.n || (c.unread && c.kind === 'dm' ? 1 : 0)), 0);
