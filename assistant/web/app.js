@@ -389,7 +389,7 @@
       if (!steps.length) return;
       const k = 'steps' + steps[0].n, all = steps.flatMap((v) => v.items);
       const show = all.map((s) => el('div.step', null, s.how === 'tool' ? '● ' + s.text.replace('\t', '  ') : calm(s.text)));
-      out.push(el('details.steps', { open: ui.steps[k] ?? false, ontoggle: (e) => { ui.steps[k] = e.target.open; } }, el('summary', null, `${all.length} bước · ${flat(calm(all.at(-1).text)).slice(0, 90)}`), show));
+      out.push(el('details.steps', { 'data-n': steps[0].n, open: ui.steps[k] ?? false, ontoggle: (e) => { ui.steps[k] = e.target.open; } }, el('summary', null, `${all.length} bước · ${flat(calm(all.at(-1).text)).slice(0, 90)}`), show));
       steps = [];
     };
     for (const v of rows) {
@@ -1031,6 +1031,23 @@
     else if (!bv && ready) app.replaceChildren(el('div.lock', null, el('h1', null, 'RSP'), el('p', null, 'Trợ lý chưa bật trên máy này.')));
     moved();
   }
+  /** Puts what is new into the body that is there. The talk that did not change stays as it is, so a scroll under way goes on.
+   * Everything else is taken anew, since its buttons belong to one state of a task. */
+  function renew(body, next) {
+    const [a, b] = [body.firstElementChild, next.firstElementChild];
+    if (body.className !== next.className || body.children.length !== 1 || next.children.length !== 1 || !a.matches('.col') || !b.matches('.col')) return false;
+    const old = [...a.childNodes].filter((n) => n.matches?.('.msg,.steps,.pick'));
+    let i = 0;
+    const want = [...b.childNodes].map((n) => {
+      if (!n.matches?.('.msg,.steps,.pick')) return n;
+      for (let j = i; j < Math.min(old.length, i + 20); j++) if (old[j].isEqualNode(n)) { i = j + 1; return old[j]; }
+      return n;
+    });
+    const keep = new Set(want);
+    for (const n of [...a.childNodes]) if (!keep.has(n)) n.remove();
+    want.forEach((n, k) => { const c = a.childNodes[k]; if (c !== n) a.insertBefore(n, c || null); });
+    return true;
+  }
   function paint(force) {
     forced ||= !!force;
     if (down && Date.now() - down < 1500 && !force) { due = true; setTimeout(() => { if (due) draw(); }, 1600); return; }
@@ -1082,6 +1099,7 @@
       return;
     }
     const same = now === stamp;
+    let kept = false;
     if (ui.code && !ui.code.busy && ui.code.sig !== codeSig(ui.code.task)) codeLoad();
     const [old, body] = [shell.querySelector(':scope>.list'), shell.querySelector('.main .body')];
     const [listTop, bodyTop] = [stamp.split('/')[0] === ui.tab ? old?.scrollTop ?? 0 : 0, body?.scrollTop ?? 0];
@@ -1102,7 +1120,7 @@
         const [h, b] = [was.querySelector('.head'), was.querySelector('.body')], at = b.scrollTop, low = b.scrollHeight - at - b.clientHeight < 60;
         if (!typing || !b.contains(typing)) { h.replaceWith(extra.kids[0]); if (b !== extra.kids[1]) { b.replaceWith(extra.kids[1]); extra.kids[1].scrollTop = low && !extra.code ? extra.kids[1].scrollHeight : at; } }
       }
-      if (!typing || !body.contains(typing)) { shell.querySelector('.main>.head').replaceWith(kids[0]); body.replaceWith(kids[1]); }
+      if (!typing || !body.contains(typing)) { shell.querySelector('.main>.head').replaceWith(kids[0]); if (!(kept = renew(body, kids[1]))) body.replaceWith(kids[1]); }
     } else {
       for (const c of shell.querySelectorAll(':scope>:is(.list,.main,.side)')) c.remove();
       shell.append(list, el('main.main', null, kids));
@@ -1113,7 +1131,7 @@
     shell.classList.toggle('code', !!extra?.code);
     (list.isConnected ? list : shell.querySelector(':scope>.list')).scrollTop = listTop;
     const b = shell.querySelector('.main .body');
-    if (b) b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : 0;
+    if (b && (stick || !kept)) b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : 0;
     if (focused && same && !(typing && typing.isConnected)) [...app.querySelectorAll('[data-k]')].find((x) => x.dataset.k === focused)?.focus({ preventScroll: true });
     if (extra?.code) { const cb = app.querySelector('.side>.body'); if (cb) cb.scrollTop = ui.code.top; }
     if (ui.refocus) {
@@ -1186,7 +1204,11 @@
         const back = !!lost;
         ready = true; lost = ''; wait = 1000; misses = 0;
         if (bubbleOnly) { /* the bubble alone needs no Slack of its own */ }
-        else if (first || back) sl.load().then(() => { sp?.ready(); draw(); hd?.load([...sl.K.chats.keys()]); if (ui.tab === 'slack') look(); }, () => {});
+        else if (first || back) {
+          // Without a place to go on from, the next wait would not hear that Slack is there.
+          sl.K.seq ??= v.seq ?? null;
+          sl.load().then(() => { sp?.ready(); draw(); hd?.load([...sl.K.chats.keys()]); if (ui.tab === 'slack') look(); }, () => {});
+        }
         else { hd?.take(v.slack); sl.take(v.slack); }
         if (first || back || v.slack || v.feed.length || Object.keys(v.parts).length) {
           for (const x of v.feed) if (!first && x.type === 'agenda_fail') toast('Chưa lưu được lịch: ' + x.error);

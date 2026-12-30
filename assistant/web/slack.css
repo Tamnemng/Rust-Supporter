@@ -139,9 +139,12 @@ a{color:var(--link)}
 .alt,.vbody,.abody{padding:16px;display:flex;flex-direction:column;gap:12px}
 .sent{height:1px}
 .ml{display:flex;flex-direction:column;padding:8px 0}
-.msg{position:relative;padding:8px 20px 6px;content-visibility:auto;contain-intrinsic-size:auto 60px}
+.msg{position:relative;padding:8px 20px 6px}
+/* Only Slack's own list keeps its messages, and with them their real heights. Elsewhere the guess would move the talk. */
+.ml .msg{content-visibility:auto;contain-intrinsic-size:auto 60px}
 .msg.joined{padding-top:2px;padding-bottom:2px}
-.msg:hover,.msg:focus-within,.msg:focus{background:var(--hover);content-visibility:visible}
+.msg:hover,.msg:focus-within,.msg:focus{background:var(--hover)}
+.ml .msg:hover,.ml .msg:focus-within,.ml .msg:focus{content-visibility:visible}
 .msg:focus-visible{outline-offset:-2px}
 .msg.named{background:var(--named);box-shadow:inset 2px 0 #f2c744}.msg.saved{background:rgba(224,30,90,.06)}
 .msg.hl{background:var(--hl);transition:background 1.5s}

@@ -2,7 +2,7 @@
 /** Slack in the page. The parts share one object z that slackView makes; this part keeps what is known and asks the computer. */
 slackView.data = (z) => {
   const { x, el } = z, keep = x.store;
-  const K = z.K = { on: false, why: '', seq: null, known: false, me: '', team: '', icon: '', chats: new Map(), people: new Map(), sections: null, status: {}, threadsN: 0,
+  const K = z.K = { on: false, busy: false, why: '', seq: null, known: false, me: '', team: '', icon: '', chats: new Map(), people: new Map(), sections: null, status: {}, threadsN: 0,
     talks: {}, threads: {}, typing: {}, mark: {}, pres: {}, emoji: null, custom: {}, groups: null, lack: new Set(), cur: null, last: keep.getItem('dd-sl-last'), recent: [], side: null, jump: null, v: {} };
   const names = {};
   const NO = 'không có lệnh này';
@@ -45,19 +45,22 @@ slackView.data = (z) => {
   const after1 = (ts) => { const [a, b = '0'] = String(ts).split('.'); const n = Number(b.padEnd(6, '0')) + 1; return n >= 1e6 ? `${Number(a) + 1}.000000` : `${a}.${String(n).padStart(6, '0')}`; };
 
   // ---- what is known ----
-  let loading = null, once = false;
+  let loading = null, once = false, again = 0;
   /** `fresh`: something changed since a look that is still under way, so another one follows it. */
   function load(fresh) {
     if (fresh && loading) return loading.catch(() => {}).then(() => load());
     return loading ||= (async () => {
       try {
         const h = await ask({ what: 'home' });
-        Object.assign(K, { on: h.on, why: h.why, me: h.me, team: h.team, seq: h.seq, known: true, icon: h.icon || '', status: h.me_status || K.status, threadsN: h.unread_threads || 0, threadsNew: !!h.threads_new, sections: h.sections || null });
+        Object.assign(K, { on: h.on, busy: !!h.busy, why: h.why, me: h.me, team: h.team, seq: h.seq, known: true, icon: h.icon || '', status: h.me_status || K.status, threadsN: h.unread_threads || 0, threadsNew: !!h.threads_new, sections: h.sections || null });
         K.people = new Map(h.people.map(([id, name, real, bot, gone]) => [id, { id, name, real, bot, gone }]));
         for (const u of early) if (K.people.has(u)) { early.delete(u); wantFace(u); }
         K.chats = new Map(h.chats.map((c) => [c.id, c]));
         for (const c of K.chats.values()) if (c.kind === 'group') { c.login ??= c.name; c.name = groupName(c); }
         if (K.on) extras();
+        // It says by itself when it is there; this is for when it turns out that nobody is signed in.
+        clearTimeout(again);
+        if (K.busy) again = setTimeout(() => load().catch(() => {}), 3000);
       } finally { loading = null; }
       x.draw();
     })();

@@ -339,7 +339,7 @@ impl App {
             let late = v["wait"] != true || tokio::time::Instant::now() >= until;
             if late || !feed.is_empty() || !parts.is_empty() || slack.is_some() || last < since {
                 let claude = crate::gate::json(&self.db());
-                return Ok(json!({"now":now(),"feed":feed,"last":last,"parts":parts,"slack":slack,"claude":claude}));
+                return Ok(json!({"now":now(),"feed":feed,"last":last,"parts":parts,"slack":slack,"seq":self.slack.state().seq,"claude":claude}));
             }
             if tokio::time::timeout_at(until, news.changed()).await.is_ok() {
                 // What belongs together is written within this time.

@@ -4,6 +4,13 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 
 ## Bản tới
 
+### Sửa lỗi
+- Trang Trợ lý không còn nhảy lên trên khi có tin mới hoặc khi có việc đang chạy.
+- Lúc mới mở, app vào Slack ngay khi nối xong, không còn đứng thêm tới nửa phút ở màn "Đăng nhập Slack".
+- Trong lúc nối, app ghi "Đang nối với Slack…" thay vì báo chưa đăng nhập.
+
+## 0.10.3
+
 ### Mới
 - Icon Trợ lý mở một trang chat riêng, đặt được cạnh Slack.
 - Bong bóng cho thấy trợ lý đang làm gì, vừa xong gì, việc nào chờ bạn.

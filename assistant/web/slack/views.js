@@ -360,10 +360,10 @@ slackView.more = (z) => {
   // ---- not signed in to Slack ----
   const connect = () => x.toast('Mở RSP trên máy tính rồi bấm Đăng nhập Slack ở đó nhé');
   const login = () => window.RSP?.ask ? window.RSP.ask('link_slack') : connect();
-  const signin = () => el('div.signin', null, el('div.sin', null, el('h1', null, 'Slack'), el('p', null, K.why ? 'Chưa nối được: ' + K.why + '.' : 'Đăng nhập để xem kênh, thread, ảnh và nhắn ngay trong app.'),
+  const signin = () => K.busy ? el('div.signin', { role: 'status' }, el('div.sin', null, el('h1', null, 'Slack'), el('p', null, 'Đang nối với Slack…'))) : el('div.signin', null, el('div.sin', null, el('h1', null, 'Slack'), el('p', null, K.why ? 'Chưa nối được: ' + K.why + '.' : 'Đăng nhập để xem kênh, thread, ảnh và nhắn ngay trong app.'),
     el('button.btn.go', { type: 'button', onclick: login }, 'Đăng nhập Slack'),
     el('p.dim', null, 'App dùng phiên đăng nhập của chính bạn, giống trình duyệt. Quản trị Slack của công ty có thể thấy phiên này.' + (z.on() ? ' Không nối thì trợ lý vẫn đọc tin qua thông báo Windows.' : ''))));
-  const banner = () => K.known && !K.on ? el('div.card.join', null, el('b', null, 'Nối thẳng với Slack'), el('p', null, K.why ? 'Đang chưa nối được: ' + K.why + '.' : z.on() ? 'Thấy đủ kênh, thread, ảnh, và gửi thẳng không cần gõ phím trên máy.' : 'Thấy đủ kênh, thread và ảnh ngay trong app.'), el('div.row', null, el('button.btn.go', { type: 'button', onclick: login }, 'Đăng nhập Slack'))) : null;
+  const banner = () => K.known && !K.on && K.busy ? el('p.empty', { role: 'status' }, 'Đang nối với Slack…') : K.known && !K.on ? el('div.card.join', null, el('b', null, 'Nối thẳng với Slack'), el('p', null, K.why ? 'Đang chưa nối được: ' + K.why + '.' : z.on() ? 'Thấy đủ kênh, thread, ảnh, và gửi thẳng không cần gõ phím trên máy.' : 'Thấy đủ kênh, thread và ảnh ngay trong app.'), el('div.row', null, el('button.btn.go', { type: 'button', onclick: login }, 'Đăng nhập Slack'))) : null;
 
   Object.assign(z, { details, compose, createChannel, browse, setStatus, settings, signOut, chatTab, aide, paintAside, signin, banner });
 };

@@ -15,7 +15,7 @@ use std::{
     io,
     ptr::null_mut,
     sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, Ordering::SeqCst}},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -24,6 +24,8 @@ use tokio::{
 };
 
 /// What an order says when RSP is not there to take it. Nothing reached Slack then.
+/// How long Slack's page may take to say who is signed in.
+const OPENING: Duration = Duration::from_secs(15);
 pub const AWAY: &str = "chưa đăng nhập Slack trong RSP, hoặc RSP chưa mở";
 /// An order went out and no answer came: Slack may or may not have done it.
 const UNCLEAR: &str = "RSP không trả lời kịp, chưa rõ Slack đã nhận hay chưa";
@@ -190,6 +192,8 @@ struct Inner {
     waits: HashMap<u64, Wait>,
     who: Who,
     open: bool,
+    /// Since when RSP is there.
+    came: Option<Instant>,
     /// The team and user the assistant knew last, to notice another sign-in.
     used: (String, String),
 }
@@ -204,13 +208,14 @@ pub struct Line {
     events: tokio::sync::Mutex<mpsc::Receiver<Ev>>,
     /// Frames were dropped because nobody took them in time.
     lost: AtomicBool,
+    born: Instant,
 }
 
 
 impl Line {
     pub fn new(name: String) -> Self {
         let (ev, rx) = mpsc::channel(4096);
-        Self { name, serving: AtomicBool::new(false), inner: Default::default(), changed: Notify::new(), ev, events: tokio::sync::Mutex::new(rx), lost: AtomicBool::new(false) }
+        Self { name, serving: AtomicBool::new(false), inner: Default::default(), changed: Notify::new(), ev, events: tokio::sync::Mutex::new(rx), lost: AtomicBool::new(false), born: Instant::now() }
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -236,6 +241,12 @@ impl Line {
     pub fn ready(&self) -> bool {
         let i = self.inner();
         i.out.is_some() && i.who.signed_in && i.open
+    }
+
+    /// Not there yet, but on its way: the owner is signed in, or RSP only just opened and its page has not looked yet.
+    pub fn coming(&self) -> bool {
+        let i = self.inner();
+        i.who.signed_in || i.came.unwrap_or(self.born).elapsed() < OPENING
     }
 
     /// Whether frames were dropped since the last look.
@@ -313,7 +324,10 @@ impl Line {
         tokio::time::timeout(Duration::from_secs(5), down.connect()).await.map_err(|_| io::ErrorKind::TimedOut)??;
         down.write_all(format!("{}\n", json!({"t":"hello","key":key})).as_bytes()).await?;
         let (put, mut queue) = mpsc::channel::<String>(64);
-        self.inner().out = Some(put);
+        {
+            let mut i = self.inner();
+            (i.out, i.came) = (Some(put), Some(Instant::now()));
+        }
         self.changed.notify_one();
         let write = async {
             while let Some(l) = queue.recv().await {

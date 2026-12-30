@@ -214,15 +214,23 @@ fn answering(p: Page) -> (mpsc::UnboundedSender<Value>, Arc<Mutex<Vec<Value>>>) 
 async fn what_the_page_s_socket_hears_reaches_the_assistant() {
     let r = rig("reply").await;
     let app = r.app.clone();
-    tokio::spawn(async move { app.slack_live().await });
+    let live = app.clone();
+    tokio::spawn(async move { live.slack_live().await });
     let s = &r.app.slack;
     let p = page(s.pipe.name()).await;
     let (say, seen) = answering(p);
     soon("RSP", || s.pipe.up()).await;
     assert!(!s.on() && s.state().why == AWAY);
+    // Just opened is not signed out, and a page that starts to wait now has a number to go on from.
+    let home = app.slack_ask(&json!({"what":"home"})).await.unwrap();
+    assert!(home["on"] == false && home["busy"] == true, "{home}");
+    let from = home["seq"].as_i64().unwrap();
+    assert!(s.since(from).is_none());
     say.send(json!({"t":"who","signed_in":true,"team":"T1","user":"UME"})).unwrap();
     say.send(json!({"t":"sock","open":true})).unwrap();
     soon("nối", || s.on()).await;
+    soon("trang nghe", || s.since(from).is_some_and(|v| v["again"] == false && v["news"][0] == json!({"type":"on","on":true}))).await;
+    assert!(app.slack_ask(&json!({"what":"home"})).await.unwrap()["busy"] == false);
     assert!(seen.lock().unwrap().iter().all(|o| o["do"] == "api" && !o.to_string().contains("xox")));
     say.send(json!({"t":"frame","text":json!({"type":"message","channel":"DLAN","user":"ULAN","ts":"50.000001","text":"xong chưa em"}).to_string()})).unwrap();
     soon("tin tới", || s.state().chats.get("DLAN").is_some_and(|c| c.last == "50.000001" && c.unread)).await;

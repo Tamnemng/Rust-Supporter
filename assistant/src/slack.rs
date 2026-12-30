@@ -141,7 +141,7 @@ pub struct State {
     pub(crate) muted: HashSet<String>,
     /// Threads by "chat:time", and whether the owner takes part in them.
     follows: HashMap<String, bool>,
-    seq: i64,
+    pub(crate) seq: i64,
     news: VecDeque<(i64, Value)>,
     faces: HashMap<String, String>,
     full: Option<Instant>,
@@ -1672,7 +1672,12 @@ impl App {
                 if s.on() {
                     s.fresh().await;
                 }
-                return Ok(s.state().home());
+                let coming = s.pipe.coming();
+                let x = s.state();
+                let mut h = x.home();
+                // Still opening, or reading the chats: not the same as signed out.
+                h["busy"] = json!(!x.on && coming && (x.why.is_empty() || x.why == crate::line::AWAY));
+                return Ok(h);
             }
             // Names and pictures from iamcal/emoji-data (MIT).
             "emoji" => return Ok(json!({"text":include_str!("../web/emoji.tsv")})),
