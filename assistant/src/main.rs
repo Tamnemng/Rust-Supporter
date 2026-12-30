@@ -713,10 +713,12 @@ async fn main() -> Result<()> {
         Some("hands") => hands::pass().await?,
         Some("run") => {
             alone()?;
-            if let Err(e) = run(cfg()?).await {
-                note(format!("trợ lý dừng: {}", brief(&e)));
-                return Err(e);
+            let end = run(cfg()?).await;
+            if let Err(e) = &end {
+                note(format!("trợ lý dừng: {}", brief(e)));
             }
+            // A thread that waits for Windows would keep the ended program there for good, beside the next one.
+            std::process::exit(i32::from(end.is_err()));
         }
         Some("start") => {
             alone()?;

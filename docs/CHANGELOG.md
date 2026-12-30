@@ -4,6 +4,11 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 
 ## Bản tới
 
+### Sửa lỗi
+- Cập nhật xong không còn sót trợ lý bản cũ nằm lại trong máy.
+
+## 0.10.5
+
 ### Mới
 - Gõ @ khi nhắn trợ lý là hiện danh sách người trong Slack để chọn.
 
