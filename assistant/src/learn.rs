@@ -327,8 +327,9 @@ impl Db {
     /// newest of the rest within `room` characters, and no long text twice.
     pub fn story(&self, task: i64, shown: &[&str], room: usize) -> Result<String> {
         const LONG: usize = 120;
-        let mut s = self.0.prepare("SELECT at,actor,action,detail FROM log WHERE task=? ORDER BY id DESC")?;
-        let rows = s.query_map([task], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        // The times of a run are for the owner to read, and say nothing about the work itself.
+        let mut s = self.0.prepare("SELECT at,actor,action,detail FROM log WHERE task=?1 AND action<>?2 ORDER BY id DESC")?;
+        let rows = s.query_map(rusqlite::params![task, crate::jobs::TIMES], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let long = |x: &str| x.chars().count() >= LONG;
         let mut seen: Vec<String> = shown.iter().map(|x| entry(x)).filter(|x| long(x)).collect();
         let (mut out, mut left, mut gone) = (vec![], room, 0);

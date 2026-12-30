@@ -3,13 +3,14 @@
 use crate::{
     config::Repo,
     flow::{App, calls, given, sh},
+    sessions::Permit,
     store::{Db, OWNER, Task, entry},
 };
 use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, Row, params};
 use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 use tokio::process::Command;
@@ -189,6 +190,56 @@ pub fn paths(command: &str) -> Vec<PathBuf> {
             }
         })
         .collect()
+}
+
+/// A path as Windows reads it. Git Bash writes C:\x as /c/x.
+pub fn on_disk(word: &str) -> PathBuf {
+    let b = word.as_bytes();
+    if b.len() > 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b'/' { PathBuf::from(format!("{}:{}", b[1] as char, &word[2..])) } else { PathBuf::from(word) }
+}
+
+/// The path with "." and ".." taken out by their names, for a path that may not be on the disk yet.
+fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The path as the disk names it, also for a file that is not there yet: its nearest folder that is.
+fn real(p: &Path) -> PathBuf {
+    let mut rest = vec![];
+    let mut at = p;
+    loop {
+        if let Ok(found) = std::fs::canonicalize(at) {
+            return rest.iter().rev().fold(found, |all, n| all.join(n));
+        }
+        match (at.file_name(), at.parent()) {
+            (Some(n), Some(up)) => {
+                rest.push(n);
+                at = up;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
+/// The folders a command names: absolute ones, and those that lead out of the folder it runs in with "..".
+fn named(command: &str, cwd: &Path) -> Vec<PathBuf> {
+    let mut all = paths(command);
+    for w in command.split(|c: char| c.is_whitespace() || "\"'`;&|()<>=,".contains(c)) {
+        if w.split(['/', '\\']).any(|c| c == "..") && !on_disk(w).is_absolute() {
+            all.push(lexical(&cwd.join(w)));
+        }
+    }
+    all
 }
 
 const PEOPLE: &str = "SELECT name,coalesce(how,''),coalesce(call_me,''),coalesce(call_them,''),about,talk,code,data,bug,work,full,repos FROM people";
@@ -624,6 +675,40 @@ impl App {
         })
     }
 
+    /// A repository that is off and lies outside the folder a session works in, which a step of it would act in: a
+    /// command that names a folder there, or a file tool aimed at it. Repos inside a folder with its own kit that is on
+    /// belong to that folder, so a session there may work in them.
+    pub fn off_outside(&self, p: &Permit) -> Option<String> {
+        let all = self.all_repos();
+        let own = holder(&all, &p.cwd).cloned();
+        let kit = own.as_ref().filter(|(r, on)| *on && crate::kit::Kit::of(&r.path).is_some()).map(|(r, _)| norm(&r.path));
+        let mut aimed = named(&p.command, &p.cwd);
+        if !p.path.is_empty() {
+            aimed.push(lexical(&p.cwd.join(on_disk(&p.path))));
+        }
+        aimed.into_iter().map(|a| real(&a)).find_map(|at| {
+            let (r, on) = holder(&all, &at)?;
+            let home = norm(&home_of(&at));
+            let inside = kit.as_ref().is_some_and(|k| home == *k || home.starts_with(&format!("{k}/")));
+            let same = own.as_ref().is_some_and(|(o, _)| norm(&o.path) == norm(&r.path));
+            (!on && !same && !inside).then(|| r.name.clone())
+        })
+    }
+
+    /// The repository a folder lies in, with whether it is on. A folder with its own kit that is on holds the repos in it.
+    pub fn repo_at(&self, dir: &Path) -> Option<(Repo, bool)> {
+        let at = norm(&home_of(dir));
+        let within = |r: &Repo| {
+            let root = norm(&r.path);
+            at == root || at.starts_with(&format!("{root}/"))
+        };
+        let kit = self.repos_on().into_iter().filter(|r| within(r) && crate::kit::Kit::of(&r.path).is_some()).min_by_key(|r| r.path.components().count());
+        if let Some(r) = kit {
+            return Some((r, true));
+        }
+        holder(&self.all_repos(), dir).cloned()
+    }
+
     /// Why work stops in a place, for the owner. A repository that is off can be switched on from the card.
     pub fn stop_for(&self, id: i64, name: &str, cwd: &str) -> Result<String> {
         if name.is_empty() {
@@ -912,11 +997,13 @@ impl App {
             return Ok(none);
         }
         let Some((repo, _)) = self.all_repos().into_iter().find(|(r, _)| r.name == t.repo) else { return Ok(none) };
+        // A session may have made its branch in a repo inside the folder it works in, which its worktree shows.
+        let dir = if !t.worktree.is_empty() && Path::new(&t.worktree).is_dir() { PathBuf::from(&t.worktree) } else { repo.path.clone() };
         let range = format!("{base}...{}", t.branch);
         let diff = |more: &[&str]| {
             let mut c = Command::new("git");
             c.args(["-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv"]).args(more).arg(&range).arg("--");
-            sh(c, &repo.path, Duration::from_secs(15))
+            sh(c, &dir, Duration::from_secs(15))
         };
         let (ok, stat) = diff(&["--numstat"]).await?;
         if !ok {

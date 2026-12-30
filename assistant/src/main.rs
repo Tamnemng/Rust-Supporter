@@ -11,6 +11,13 @@ mod tests_devices;
 mod jobs;
 #[cfg(test)]
 mod tests_jobs;
+mod kit;
+#[cfg(test)]
+mod tests_kit;
+#[cfg(test)]
+mod tests_speed;
+#[cfg(test)]
+mod tests_repo;
 mod skills;
 #[cfg(test)]
 mod tests_skills;

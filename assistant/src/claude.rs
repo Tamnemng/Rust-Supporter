@@ -60,6 +60,8 @@ pub type Fake = Box<dyn Fn(&str, Mode, &Path) -> Value + Send + Sync>;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Read,
+    /// No task runs in it: code is changed by the agent of its repo. The other brains are still tried in it.
+    #[cfg_attr(not(test), allow(dead_code))]
     Edit,
     /// DeskDive's screen, mouse and keyboard tools, and no file tools.
     Desktop,
@@ -69,6 +71,9 @@ pub enum Mode {
     Learn,
     /// Says yes or no to one command of a session, from the command alone: no tools at all.
     Judge,
+    /// The same for a command of a look-up that uses a program of the repo, and whether that program with that first
+    /// word only ever reads: no tools at all.
+    Vet,
 }
 
 impl Mode {
@@ -80,6 +85,7 @@ impl Mode {
             Mode::Desktop => "Thao tác máy",
             Mode::Learn => "Tự học",
             Mode::Judge => "Xét quyền",
+            Mode::Vet => "Xét lệnh tra code",
             Mode::Work => "Việc khác",
         }
     }
@@ -161,8 +167,8 @@ fn triage_schema() -> Value {
         "properties":{
             "kind":{"type":"string","enum":["fix","session","desktop","work","reply","question","fyi"]},
             "title":{"type":"string"},"summary":{"type":"string"},"plan":{"type":"string"},
-            "repo":{"type":"string"},"draft":{"type":"string"},"to":{"type":"string"},"file":{"type":"string"},"auto":{"type":"string"},"about":{"type":"integer"},"new_topic":{"type":"boolean"},"go":{"type":"boolean"},"send_after":{"type":"boolean"},"session":{"type":"string"},"status":{"type":"string"},"learn":{"type":"string"},"status_from":{"type":"string"},"learn_from":{"type":"string"},"events":{"type":"array","maxItems":20,"items":event},"question":{"type":"string"},"look":{"type":"string"},"ended":{"type":"boolean"},"priority":{"type":"string","enum":["gấp","cao","thường","thấp"]},"priority_why":{"type":"string"},"helper":{"type":"string"}},
-        "required":["helper","priority","priority_why","look","ended","kind","title","summary","plan","repo","draft","to","file","auto","about","new_topic","go","send_after","session","status","learn","status_from","learn_from","events","question"]})
+            "repo":{"type":"string"},"draft":{"type":"string"},"to":{"type":"string"},"file":{"type":"string"},"auto":{"type":"string"},"about":{"type":"integer"},"new_topic":{"type":"boolean"},"go":{"type":"boolean"},"send_after":{"type":"boolean"},"session":{"type":"string"},"status":{"type":"string"},"learn":{"type":"string"},"status_from":{"type":"string"},"learn_from":{"type":"string"},"events":{"type":"array","maxItems":20,"items":event},"question":{"type":"string"},"look":{"type":"string"},"clone":{"type":"string"},"ended":{"type":"boolean"},"priority":{"type":"string","enum":["gấp","cao","thường","thấp"]},"priority_why":{"type":"string"},"helper":{"type":"string"}},
+        "required":["helper","priority","priority_why","look","clone","ended","kind","title","summary","plan","repo","draft","to","file","auto","about","new_topic","go","send_after","session","status","learn","status_from","learn_from","events","question"]})
 }
 
 fn learn_schema() -> Value {
@@ -173,6 +179,11 @@ fn learn_schema() -> Value {
 
 fn judge_schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["why","allow"],"properties":{"why":{"type":"string"},"allow":{"type":"boolean"}}})
+}
+
+/// A schema of its own, so that the judge of handed-over work stays as it is.
+fn vet_schema() -> Value {
+    json!({"type":"object","additionalProperties":false,"required":["why","allow","always"],"properties":{"why":{"type":"string"},"allow":{"type":"boolean"},"always":{"type":"boolean"}}})
 }
 
 fn fix_schema() -> Value {
@@ -193,6 +204,7 @@ pub fn schema(mode: Mode) -> Value {
         Mode::Read => triage_schema(),
         Mode::Learn => learn_schema(),
         Mode::Judge => judge_schema(),
+        Mode::Vet => vet_schema(),
         Mode::Work => work_schema(),
         Mode::Edit | Mode::Desktop => fix_schema(),
     }
@@ -235,6 +247,8 @@ impl Claude {
     ) -> Result<(Value, f64)> {
         #[cfg(test)]
         if let Some(f) = &self.fake {
+            // Sorting a message never opens a repository: the agent in the repository does that.
+            assert!(mode != Mode::Read || dirs.is_empty(), "a triage was given folders: {dirs:?}");
             if let (Mode::Edit, Some(p)) = (mode, &progress) {
                 let _ = p.send(("tool", "Edit\ta.txt".into()));
             }
@@ -259,14 +273,14 @@ impl Claude {
             .args(["--tools", match mode {
                 Mode::Read => "Read,Grep,Glob",
                 Mode::Edit => "Read,Grep,Glob,Edit,Write",
-                Mode::Desktop | Mode::Learn | Mode::Judge => "",
+                Mode::Desktop | Mode::Learn | Mode::Judge | Mode::Vet => "",
                 Mode::Work => "Read,Grep,Glob,Edit,Write,WebSearch,WebFetch",
             }])
             .args(["--disallowedTools", &secrets()])
             .args(["--json-schema", &schema(mode).to_string()])
             .args(["--max-budget-usd", &self.budget.to_string()]);
         match mode {
-            Mode::Read | Mode::Learn | Mode::Judge => {}
+            Mode::Read | Mode::Learn | Mode::Judge | Mode::Vet => {}
             Mode::Edit => {
                 c.args(["--permission-mode", "acceptEdits"]);
             }
@@ -280,7 +294,7 @@ impl Claude {
                 c.args(["--mcp-config", way]).args(["--allowedTools", "mcp__deskdive"]);
             }
         }
-        if mode == Mode::Judge {
+        if matches!(mode, Mode::Judge | Mode::Vet) {
             // Asked in the middle of the work, so it has to be quick.
             c.args(["--model", "sonnet"]);
         } else if let Some(m) = who.model.as_ref().or(self.model.as_ref()) {

@@ -35,6 +35,7 @@ pub fn rules(own: bool, chats: &str) -> String {
         "\n\nCHẾ ĐỘ GIAO 100% (chỗ nào ở trên trái với đoạn này thì theo đoạn này):\n\
          {}\n\
          - Làm trọn việc tới kết quả: tìm nguyên nhân, sửa, kiểm tra (test, tsc, lint của repo), commit, push, tạo PR vào đúng nhánh theo quy tắc của repo, ghi Jira khi quy tắc của repo cần. Các bước đó chủ đã cho phép trước, đừng hỏi lại.\n\
+         - Dùng skill và agent của repo hợp với từng bước trước khi tự làm theo cách riêng (repo không có CLAUDE.md mà có AGENTS.md thì đọc AGENTS.md trước, vì nó không tự được nạp); việc chỉ tra cứu thì không sửa gì.\n\
          - Không đụng tới bản đang mở của chủ: làm trong worktree hoặc \"làn\" riêng, không đổi nhánh đang mở, không đưa file sửa dở của chủ vào commit.\n\
          - Lệnh cần duyệt quyền thì trợ lý xét thay chủ, thường xong ngay. Để được duyệt nhanh: mỗi lần gọi chỉ làm một việc, ghi thẳng đường dẫn và tên nhánh thay vì dùng biến, không nối nhiều lệnh khác loại, ghi mô tả lệnh làm gì. Push luôn là một lệnh riêng: git push -u origin <nhánh>.\n\
          - KHÔNG merge PR, deploy, release, force push, xoá nhánh, ghi hay xoá dữ liệu trong DB, đổi quyền hay cấu hình server. Việc cần tới bước đó thì làm hết phần trước nó rồi ghi trong can_hoi. Chỉ khi chính chủ đã nói rõ đúng bước đó trong <loi_chu_dan> thì mới làm.\n\

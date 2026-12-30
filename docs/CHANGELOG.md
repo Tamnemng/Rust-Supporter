@@ -4,6 +4,25 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 
 ## Bản tới
 
+### Mới
+- Trợ lý không còn tự sửa code. Mọi việc sửa, tra logic hay kiểm tra đều giao cho agent mở ngay trong repo đó, dùng đúng skill, hướng dẫn và công cụ riêng của repo. Trợ lý chỉ phân việc, hỏi bạn và báo kết quả.
+- Việc luôn mở đúng repo. Repo đang tắt thì hỏi bạn bật, không mở tạm ở repo khác. Agent thấy code nằm ở repo khác thì việc tự chuyển sang đó.
+- Repo chưa có trên máy: gửi link và nhờ, trợ lý lấy về rồi hỏi bạn có bật và giao việc ở đó không.
+- Nhiều việc trong cùng một repo chạy cùng lúc, mỗi việc trên nhánh riêng. Việc đang chờ bạn trả lời không giữ chỗ của việc khác.
+- Mỗi việc ghi rõ thời gian: làm bao lâu, chờ bạn bao lâu, xếp hàng bao lâu.
+
+### Nhanh hơn
+- Bấm "Đồng ý" là agent bắt tay vào làm luôn, không phân tích lại từ đầu.
+- Nhắn thêm vào việc đang có thì tin đi thẳng tới agent đang làm việc đó.
+
+### Thay đổi
+- Bỏ nút "Tự sửa code". Người khác nhờ sửa code thì trợ lý hỏi bạn trước, trừ khi bạn bật "Giao 100%".
+
+### Sửa lỗi
+- Qua chat khác, thread khác hay trang Trợ lý rồi quay về, vẫn đứng đúng chỗ đang đọc, không nhảy lên đầu nữa.
+
+## 0.10.6
+
 ### Sửa lỗi
 - Cập nhật xong không còn sót trợ lý bản cũ nằm lại trong máy.
 

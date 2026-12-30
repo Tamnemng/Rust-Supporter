@@ -191,7 +191,7 @@ function brainsView(x) {
       g ? el('p.bgate' + (open ? '' : '.no'), null, g.state === 'ready' ? 'Trợ lý đang chạy.' : g.state === 'off' ? 'Bạn đã tắt trợ lý.' : g.why || 'Trợ lý chưa mở.') : null,
       note(),
       d ? el('ol.blist', { 'aria-label': 'Các AI theo thứ tự' }, d.items.map((c, i) => el('li', null, card(c, i, d.items.length, d.uses || [])))) : el('p.dim', null, K.bad ? '' : 'Đang tải…'),
-      d ? el('p.dim', null, 'AI khác Claude đọc tin mà không xem được code trong repo. Sửa code bằng Antigravity hay Codex luôn chạy trong sandbox, chỉ ghi trong thư mục của việc.') : null,
+      d ? el('p.dim', null, 'AI khác Claude đọc tin mà không xem được code trong repo. Sửa code luôn do phiên Claude mở trong repo đó làm. Antigravity và Codex chỉ ghi file trong thư mục riêng của việc.') : null,
       d ? adder(d) : null,
       el('p.say' + (K.bad ? '.bad' : ''), { role: 'status' }, K.say)));
     if (fk) box.querySelector(`[data-k="${CSS.escape(fk)}"]`)?.focus();

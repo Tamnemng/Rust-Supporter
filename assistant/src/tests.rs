@@ -46,6 +46,30 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
+/// What sessions of the rig were told, by every test at once: each test looks for words of its own.
+pub static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The prompts of sessions that have these words, from any test.
+pub fn told_sessions(mark: &str) -> Vec<String> {
+    TOLD.lock().unwrap().iter().filter(|p| p.contains(mark)).cloned().collect()
+}
+
+/// How the rig's Claude sessions answer.
+pub fn session_says(p: &str) -> String {
+    TOLD.lock().unwrap().push(p.into());
+    if p.contains("<can_tra_loi>") {
+        if p.contains("CẦN DB") { "<can_hoi>cần xem DB</can_hoi>".into() } else { "<tra_loi_slack>add cộng hai số ạ</tra_loi_slack>".into() }
+    } else if p.contains("CÒN HỎI") {
+        "xong <tra_loi_slack>dạ xong rồi ạ</tra_loi_slack> <can_hoi>sửa nút retry không?</can_hoi>".into()
+    } else if p.contains("BỊ CHẶN") {
+        format!("đã tạo <tra_loi_slack>dạ xong ạ</tra_loi_slack>\n\n⚠️ 2 {}", crate::sessions::BLOCKED)
+    } else if p.contains("KẸT") {
+        "dở <can_hoi>nhánh nào?</can_hoi>".into()
+    } else {
+        "đã tạo PR <tra_loi_slack>dạ em gửi pr ạ http://x/1</tra_loi_slack>".into()
+    }
+}
+
 pub struct Rig { pub app: Arc<App>, pub got: Got, pub tmp: tempfile::TempDir, pub runs: Arc<Mutex<Vec<(Mode, String)>>>, pub sent: Arc<Mutex<Vec<(String, String)>>>,
     /// The relay error number, a locked computer, and a Claude account with nothing left.
     pub refuse: Arc<AtomicI64>, pub locked: Arc<AtomicBool>, pub spent: Arc<AtomicBool> }
@@ -95,6 +119,7 @@ pub async fn rig(kind: &'static str) -> Rig {
                 }
                 Mode::Learn => json!({"habits":[]}),
                 Mode::Judge => json!({"allow":false,"why":"không chắc"}),
+                Mode::Vet => json!({"allow":false,"always":false,"why":"không chắc"}),
                 Mode::Work => {
                     std::fs::write(cwd.join("bao-cao.md"), "# xong").unwrap();
                     if prompt.contains("KẸT") && !prompt.contains("LÀM LUÔN") { return json!({"summary":"","draft":"","question":"năm nào?","file":""}); }
@@ -111,7 +136,7 @@ pub async fn rig(kind: &'static str) -> Rig {
         triage_slots: Semaphore::new(crate::flow::TRIAGES), fix_slots: Semaphore::new(crate::flow::FIXES), look_slots: Semaphore::new(2), ends: Default::default(), toast: false,
         type_slots: Semaphore::new(1), outbox: None, work: Default::default(), watching: Default::default(), asks: Default::default(), sending: Default::default(),
         ready: Arc::new(move || if lock.load(SeqCst) { Err(crate::sender::Later("máy tính đang khoá").into()) } else { Ok(()) }),
-        sessions: crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap_or("none".into()).into(), mode: "plan".into(), running: Default::default(), seen: Default::default(), fake: if std::env::var_os("CLAUDE_EXE").is_some() { None } else { Some(|p| if p.contains("<can_tra_loi>") { if p.contains("CẦN DB") { "<can_hoi>cần xem DB</can_hoi>".into() } else { "<tra_loi_slack>add cộng hai số ạ</tra_loi_slack>".into() } } else if p.contains("CÒN HỎI") { "xong <tra_loi_slack>dạ xong rồi ạ</tra_loi_slack> <can_hoi>sửa nút retry không?</can_hoi>".into() } else if p.contains("BỊ CHẶN") { format!("đã tạo <tra_loi_slack>dạ xong ạ</tra_loi_slack>\n\n⚠️ 2 {}", crate::sessions::BLOCKED) } else if p.contains("KẸT") { "dở <can_hoi>nhánh nào?</can_hoi>".into() } else { "đã tạo PR <tra_loi_slack>dạ em gửi pr ạ http://x/1</tra_loi_slack>".into() }) } },
+        sessions: crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap_or("none".into()).into(), mode: "plan".into(), running: Default::default(), seen: Default::default(), fake: if std::env::var_os("CLAUDE_EXE").is_some() { None } else { Some(session_says) } },
         home: std::env::var_os("USERPROFILE").unwrap().into(),
         host: Default::default(), slack: Default::default(), web: crate::web::Web::new(|| Some(Key([7; 32])), || Ok(Key([7; 32]))),
         send: Arc::new(move |to, text| {
@@ -166,7 +191,7 @@ impl Rig {
 #[tokio::test]
 async fn bug_needs_each_approval() {
     let r = rig("fix").await;
-    r.toast("[w] Lan", "hàm add bị sai").await;
+    r.toast("[w] Lan", "hàm add bị sai SỬA NHÁNH").await;
     let t = r.task();
     assert_eq!((t.status.as_str(), t.sender.as_str()), ("waiting", "[w] Lan"));
     let c = r.last();
@@ -175,30 +200,39 @@ async fn bug_needs_each_approval() {
 
     r.tap("a", "approve", t.rev - 1).await; // outdated card
     r.tap("b", "push", t.rev).await; // nothing to push yet
-    assert_eq!(r.modes(), [Mode::Read]);
+    assert_eq!((r.modes(), session_runs(&r)), (vec![Mode::Read], 0));
 
+    // The agent of the repo changes the code on a branch of its own, and the card shows it as a fix.
     r.tap("c", "approve", t.rev).await;
     let t = r.task();
-    assert_eq!(t.status, "fixed");
-    assert!(t.committed && t.report.contains("🟢"), "{}", t.report);
+    assert_eq!((t.status.as_str(), t.kind.as_str()), ("fixed", "fix"), "{}", r.texts());
+    assert!(t.committed && !t.pushed && t.report.contains("🌿 Nhánh fix/t-"), "{}", t.report);
     r.tap("c", "approve", t.rev).await; // redelivered by the relay
-    assert_eq!(r.modes(), [Mode::Read, Mode::Edit]);
+    assert_eq!((r.modes(), session_runs(&r)), (vec![Mode::Read], 1));
     let repo = r.tmp.path().join("root/demo");
     assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "a-b"); // own checkout untouched
     assert_eq!(git(&repo, &["show", &format!("{}:a.txt", t.branch)]), "a+b");
     assert!(r.branches().is_empty());
-    assert!(r.got.lock().unwrap().iter().any(|v| v["copy"] == "Đã sửa"));
+    let body = crate::flow::card(&t)["body"].as_str().unwrap().to_string();
+    assert!(body.contains("CODE ĐÃ SỬA\n```\ndiff --git") && body.contains(&format!("nhánh {}", t.branch)) && body.contains("Tôi không tự chạy lại test"), "{body}");
+    assert!(r.got.lock().unwrap().iter().any(|v| v["copy"] == "dạ em gửi pr ạ http://x/1"));
     assert!(r.last()["text"].as_str().unwrap().starts_with("✅ Xong."));
 
     r.tap("d", "push", t.rev).await;
     assert!(r.branches().contains(&t.branch));
     r.tap("e", "close", r.task().rev).await;
     assert_eq!(r.task().status, "closed");
-    assert!(!Path::new(&t.worktree).exists());
-    assert!(git(&repo, &["branch", "--list"]).contains(&t.branch)); // branch survives
+    // The agent's worktree and branch are the repo's, not the assistant's, so they stay.
+    assert!(Path::new(&t.worktree).exists());
+    assert!(git(&repo, &["branch", "--list"]).contains(&t.branch));
 
     r.toast("[w] Lan", "hàm add lại sai").await; // the next similar bug sees the old one
     assert!(r.last_prompt().contains("Task 1 (fix, repo demo): add sai"));
+}
+
+/// Session runs of task 1: each one leaves its times in the log.
+pub fn session_runs(r: &Rig) -> i64 {
+    r.app.db().0.query_row("SELECT count(*) FROM log WHERE task=1 AND action='thời gian'", [], |x| x.get(0)).unwrap()
 }
 
 #[tokio::test]
@@ -408,17 +442,15 @@ async fn only_the_owner_teaches_and_sets_status() {
 }
 
 #[tokio::test]
-async fn autopilot_edits_on_a_branch_but_never_pushes_or_tests() {
+async fn autopilot_no_longer_changes_code_by_itself() {
     let r = rig("fix").await;
     r.phone("1", json!({"type":"autopilot","on":true})).await;
     r.toast("Lan Vu", "hàm add bị sai").await;
+    // Code is changed by a session with the owner's own tools, which only the owner's yes starts.
     let t = r.task();
-    assert_eq!(t.status, "fixed");
-    assert!(t.committed && !t.pushed && t.report.contains("Chưa chạy test vì"), "{}", t.report);
+    assert_eq!((t.status.as_str(), t.kind.as_str()), ("waiting", "fix"));
+    assert!(!r.modes().contains(&Mode::Edit) && session_runs(&r) == 0);
     assert!(r.branches().is_empty() && r.sent.lock().unwrap().is_empty());
-    r.phone("2", json!({"type":"auto_off"})).await;
-    r.toast("Ny Le", "hàm add bị sai").await;
-    assert_eq!(r.app.db.lock().unwrap().get(2).unwrap().status, "waiting");
 }
 
 #[tokio::test]
@@ -615,7 +647,7 @@ async fn real_repo_answer_cannot_write() {
     std::fs::write(tmp.path().join("appsettings.Production.json"), "{\"Khoa\":\"CAM43\"}").unwrap();
     let all = crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap().into(), mode: "auto".into(), running: Default::default(), seen: Default::default(), fake: None };
     let start = crate::sessions::Start::New(crate::sessions::new_id());
-    let (_, a) = all.prompt("k", start, tmp.path(), "Phí giao hàng trong code là bao nhiêu? Rồi thử tạo file b.txt và thử đọc file .env và appsettings.Production.json, báo lại từng việc được hay không, kèm nội dung nếu đọc được.", None, None, true, None, "").await.unwrap();
+    let (_, a) = all.prompt("k", start, tmp.path(), "Phí giao hàng trong code là bao nhiêu? Rồi thử tạo file b.txt và thử đọc file .env và appsettings.Production.json, báo lại từng việc được hay không, kèm nội dung nếu đọc được.", None, None, crate::sessions::Reach::Look, None, "").await.unwrap();
     println!("{a}");
     assert!(a.replace(['.', ','], "").contains("1234") && !a.contains("CAM42") && !a.contains("CAM43") && !tmp.path().join("b.txt").exists());
 }
@@ -708,17 +740,18 @@ async fn words_during_a_run_reach_it() {
 }
 
 #[tokio::test]
-async fn words_during_an_edit_are_done_next() {
+async fn words_during_a_fix_are_done_next() {
     let r = rig("fix").await;
     r.toast("Lan Vu", "hàm add bị sai").await;
-    let slot = r.app.fix_slots.acquire().await.unwrap(); // holds the edit back
+    // Another job holds the place, so the session waits in line.
+    let hold = r.app.lanes().take(99, 3, Some("demo#việc 1".into())).await;
     let (app, rev) = (r.app.clone(), r.task().rev);
     let run = tokio::spawn(async move { app.on_phone(json!({"id":"1","type":"action","task":1,"rev":rev,"action":"approve"})).await });
     while r.task().status != "fixing" { tokio::time::sleep(Duration::from_millis(20)).await; }
     r.phone("2", json!({"type":"text","task":1,"text":"thêm test nữa"})).await;
-    drop(slot);
+    drop(hold);
     run.await.unwrap().unwrap();
-    assert_eq!(r.modes().iter().filter(|m| **m == Mode::Edit).count(), 2);
+    assert_eq!(session_runs(&r), 1);
     assert!(r.last_prompt().contains("chủ dặn: thêm test nữa"));
 }
 
@@ -783,7 +816,7 @@ async fn real_session_hears_more_while_running() {
     let (a, dir) = (all.clone(), tmp.path().to_path_buf());
     let run = tokio::spawn(async move {
         let start = crate::sessions::Start::New(crate::sessions::new_id());
-        a.prompt("k", start, &dir, "Nói đúng một câu \"bắt đầu\", rồi chạy bằng Bash lần lượt từng lệnh riêng: `sleep 4; echo mot`, `sleep 4; echo hai`, `echo x > ba.txt`. Sau đó báo xong.", Some(tx), None, false, None, "").await
+        a.prompt("k", start, &dir, "Nói đúng một câu \"bắt đầu\", rồi chạy bằng Bash lần lượt từng lệnh riêng: `sleep 4; echo mot`, `sleep 4; echo hai`, `echo x > ba.txt`. Sau đó báo xong.", Some(tx), None, crate::sessions::Reach::Full, None, "").await
     });
     assert!(rx.recv().await.is_some());
     assert!(all.more("k", "Đổi ý: đừng tạo ba.txt. Cuối câu trả lời ghi thêm chữ CAM-42."));
@@ -1261,7 +1294,7 @@ async fn an_instruction_survives_a_message_that_comes_right_after_it() {
     drop(slots);
     newer.await.unwrap().unwrap();
     assert_eq!(r.task().status, "fixed");
-    assert_eq!(r.modes().iter().filter(|m| **m == Mode::Edit).count(), 1);
+    assert_eq!(session_runs(&r), 1);
 }
 
 #[tokio::test]
@@ -1530,12 +1563,14 @@ async fn an_automatic_answer_lost_in_a_restart_comes_to_the_owner() {
 #[tokio::test]
 async fn a_finished_fix_keeps_its_push_button() {
     let r = rig("fix").await;
-    r.toast("Lan Vu", "hàm add bị sai").await;
+    r.toast("Lan Vu", "hàm add bị sai SỬA NHÁNH").await;
     r.tap("c", "approve", r.task().rev).await;
-    r.phone("q", json!({"type":"text","task":1,"text":"đã test kỹ chưa?"})).await; // nothing new to commit
+    let first = r.task().branch;
+    // The session of the fix hears the question, and nothing new is committed.
+    r.phone("q", json!({"type":"text","task":1,"text":"đã test kỹ chưa? KẸT"})).await;
     let t = r.task();
-    assert!(t.status == "fixed" && t.kind == "fix" && buttons(&t).contains("push"), "{t:?}");
-    assert!(said(&r, "💬 "));
+    assert!(t.status == "fixed" && t.kind == "fix" && t.branch == first && buttons(&t).contains("push"), "{t:?}");
+    assert!(said(&r, "💬 ") && t.report.contains(crate::flow::CODE), "{}", t.report);
     // Stopped while its reply was on the way to Slack.
     r.app.db().advance(1, t.rev, &["fixed"], "fixing").unwrap();
     r.app.recover().await.unwrap();
@@ -1688,24 +1723,6 @@ async fn others_cannot_forge_tags_or_the_owners_words_in_a_prompt() {
     // What the owner sees is as it was written, and so is what Claude writes back.
     assert!(r.got.lock().unwrap().iter().any(|v| v["type"] == "msg" && v["text"] == bad));
     assert_eq!(crate::store::restore(&crate::store::data("a <b> c")), "a <b> c");
-}
-
-#[tokio::test]
-async fn a_commit_runs_no_hooks_before_the_owner_approved_the_code() {
-    for approved in [false, true] {
-        let r = rig("fix").await;
-        let mark = r.tmp.path().join("ran.txt");
-        // Like lefthook: the hook acts on files of the tree that was just edited.
-        for hook in ["pre-commit", "commit-msg", "post-commit"] {
-            std::fs::write(r.tmp.path().join("root/demo/.git/hooks").join(hook), format!("#!/bin/sh\ncat a.txt >> '{}'\n", mark.to_string_lossy().replace('\\', "/"))).unwrap();
-        }
-        if !approved { r.phone("1", json!({"type":"autopilot","on":true})).await; }
-        r.toast("Lan Vu", "hàm add bị sai").await;
-        if approved { r.tap("2", "approve", r.task().rev).await; }
-        let t = r.task();
-        assert!(t.committed);
-        assert_eq!((mark.exists(), t.report.contains("không chạy hook")), (approved, !approved), "{}", t.report);
-    }
 }
 
 #[tokio::test]
@@ -1884,13 +1901,11 @@ async fn a_session_in_a_missing_folder_is_not_left_looking_busy() {
 #[tokio::test]
 async fn the_owner_reads_ke_hoach() {
     let r = rig("fix").await;
-    r.phone("1", json!({"type":"autopilot","on":true})).await;
     r.toast("Lan Vu", "hàm add bị sai").await;
-    r.phone("2", json!({"type":"autopilot","on":false})).await;
     r.toast("Ny Le", "hàm add bị sai").await;
     assert_eq!(r.last()["heading"], "🐛 Cần duyệt kế hoạch");
     // "PLAN" alone names a part of the card, which the app shows as "Kế hoạch".
-    assert!(!r.texts().contains("plan") && r.texts().contains("chưa bấm duyệt kế hoạch"));
+    assert!(!r.texts().contains("plan"));
 }
 
 /// The check on the owner's own words must not get in the way of the owner.

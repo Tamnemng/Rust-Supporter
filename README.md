@@ -22,9 +22,10 @@
 
 - **Reads Slack for you.** Who needs what, what is urgent and what waits for your decision, each with a reply ready to send.
 - **Suggests replies as you type.** Tab takes the suggestion. Nothing is sent by itself unless you switched that on for the chat.
-- **Does the work.** Answers questions from the code, fixes bugs on a separate branch, opens pull requests, and clicks and types on the screen.
+- **Hands work to the right repository.** Questions about code and fixes go to an agent opened inside that repository, so it uses the skills, instructions and tools kept there. The assistant itself never edits code.
+- **Gets the rest done.** Fixes land on a separate branch, pull requests are opened, and it clicks and types on the screen when an app needs it.
 - **Takes a job over completely.** When something is unclear it asks the right person, sleeps while it waits, and goes on when they answer. You only review the code.
-- **Runs several jobs at once,** up to six, on one board. A Stop button halts any of them and keeps what is done.
+- **Runs several jobs at once,** up to six, also in the same repository, on one board. A Stop button halts any of them and keeps what is done.
 - **Learns how you work.** Teach it a skill through an interview, or bring your Claude Code skills along.
 
 **It still asks you** before it merges, deploys, writes to a database, pushes to a shared branch or deletes something hard to get back. You set what each person may ask for and which repositories it may touch.

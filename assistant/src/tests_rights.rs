@@ -263,7 +263,7 @@ async fn full_is_handing_over_and_a_merge_still_asks() {
     assert!(r.app.db().on("fullchat:Lan Vu").unwrap());
     r.toast("Lan Vu", "sửa giúp chị KHO-1 nha").await;
     assert!(r.app.full_id(1) && r.task().report.starts_with(crate::full::PR), "{}", r.texts());
-    let merge = Permit { text: String::new(), command: "gh pr merge 9".into(), cwd: r.tmp.path().join("root/demo"), answer: tokio::sync::oneshot::channel().0 };
+    let merge = Permit { text: String::new(), command: "gh pr merge 9".into(), path: String::new(), cwd: r.tmp.path().join("root/demo"), answer: tokio::sync::oneshot::channel().0, why: Default::default() };
     assert!(r.app.judged(1, &merge).await.is_err());
     // Taken back on the person, taken back for the chat.
     r.phone("q", person("Lan Vu", &["talk"])).await;
@@ -276,11 +276,12 @@ async fn the_owners_ways_reach_the_right_prompts_only() {
     for (title, text, kind, scope) in [("vui", "CỜ-NÓI", "talk", json!([])), ("demo", "CỜ-DEMO", "code", json!(["demo"])), ("khác", "CỜ-KHÁC", "code", json!(["khac"]))] {
         r.phone(title, json!({"type":"lore_save","n":0,"title":title,"text":text,"kind":kind,"scope":scope})).await;
     }
-    r.toast("[w] Lan", "hàm add bị sai").await;
+    r.toast("[w] Lan", "hàm add bị sai CỜ-QUYỀN").await;
     let read = r.last_prompt();
     assert!(read.contains("CỜ-NÓI") && !read.contains("CỜ-DEMO") && !read.contains("CỜ-KHÁC"));
     r.tap("a", "approve", r.task().rev).await;
-    let edit = r.runs.lock().unwrap().iter().find(|x| x.0 == Mode::Edit).unwrap().1.clone();
+    // The agent of the repo does the work, and its prompt has the ways of that repo.
+    let edit = crate::tests::told_sessions("CỜ-QUYỀN").pop().unwrap();
     assert!(edit.contains("CỜ-DEMO") && edit.contains("CỜ-NÓI") && !edit.contains("CỜ-KHÁC"));
     let n = r.app.db().lore_rows().unwrap().iter().find(|l| l.text == "CỜ-NÓI").unwrap().n;
     r.phone("x", json!({"type":"lore_on","n":n,"on":false})).await;

@@ -286,15 +286,6 @@ async fn code_in_a_folder_with_rules_goes_to_a_session_that_follows_them() {
     assert_eq!((t.kind.as_str(), t.branch.as_str(), t.committed), ("session", "", false));
 }
 
-#[test]
-fn a_branch_is_named_after_its_ticket() {
-    let t = |title: &str, plan: &str| crate::flow::branch_name(&crate::store::Task { id: 7, title: title.into(), plan: plan.into(), ..Default::default() });
-    assert_eq!(t("Hân nhờ sửa KHO-15359", ""), "fix/KHO-15359");
-    assert_eq!(t("Trọng báo lỗi", "theo WEB-628, dòng 12-14"), "fix/WEB-628");
-    assert_eq!(t("Lan nhờ sửa lỗi in phiếu nhập kho", "đổi TC-1"), "fix/lan-nho-sua-loi-in-phieu");
-    assert_eq!(t("", ""), "fix/viec-7");
-}
-
 #[tokio::test]
 async fn drafts_are_shown_how_the_owner_writes() {
     let r = answering(|_| json!({"kind":"reply","draft":"dạ rồi ạ","question":""})).await;

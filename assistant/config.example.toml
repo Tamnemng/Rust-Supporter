@@ -34,7 +34,8 @@ fix_minutes = 20
 # "auto" = Claude tự xét từng lệnh, "acceptEdits" = chỉ tự sửa file, "plan" = chỉ đọc.
 session_mode = "auto"
 
-# Tuỳ chọn theo repo. Không khai báo "test" thì trợ lý sẽ nói rõ là chưa chạy test.
+# Tuỳ chọn theo repo. "base": nhánh gốc để hiện phần code đã sửa. "test": lệnh test báo cho phiên Claude ở repo đó,
+# phiên tự chạy test; trợ lý không tự chạy.
 # [repos."nhom/web"]
 # base = "origin/dev"
 # test = "npm ci && npm test"

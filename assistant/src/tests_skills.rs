@@ -115,11 +115,11 @@ async fn skills_reach_the_prompts_as_the_owners_ways() {
     assert_eq!(ask(&r, "skill_when", json!({"slug":demo,"when":"code"})).await["ok"], true);
     assert_eq!(ask(&r, "skill_when", json!({"slug":khac,"when":"repo:khac"})).await["ok"], true);
     assert!(ask(&r, "skill_when", json!({"slug":khac,"when":"person"})).await["no"].is_string());
-    r.toast("[w] Lan", "hàm add bị sai").await;
+    r.toast("[w] Lan", "hàm add bị sai CỜ-KỸ-NĂNG").await;
     let read = r.last_prompt();
     assert!(read.contains("CỜ-LUÔN") && !read.contains("CỜ-DEMO") && read.contains("không mở thêm quyền nào"));
     r.tap("a", "approve", r.task().rev).await;
-    let edit = r.runs.lock().unwrap().iter().find(|x| x.0 == Mode::Edit).unwrap().1.clone();
+    let edit = crate::tests::told_sessions("CỜ-KỸ-NĂNG").pop().unwrap();
     assert!(edit.contains("CỜ-DEMO") && edit.contains("CỜ-LUÔN") && !edit.contains("CỜ-KHÁC"), "{edit}");
     let luon = rows(&r.app.db()).unwrap().into_iter().find(|s| s.body == "CỜ-LUÔN").unwrap().slug;
     ask(&r, "skill_on", json!({"slug":luon,"on":false})).await;

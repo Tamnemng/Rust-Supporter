@@ -18,21 +18,25 @@ async fn approving_takes_the_buttons_away_before_anything_is_said() {
     assert!(!got[card]["buttons"].to_string().contains("approve"));
 }
 
-/// A yes to a proposal starts it, whatever Claude would now rather ask, and does what was read, not a new plan.
+/// A yes to a proposal starts it, whatever Claude would now rather ask, and does what was read, not a new plan. Code
+/// is changed by a session in its repo.
 #[tokio::test]
 async fn agreeing_to_a_proposal_starts_it() {
-    for (kind, mode) in [("desktop", Mode::Desktop), ("work", Mode::Work), ("fix", Mode::Edit)] {
+    for (kind, mode) in [("desktop", Some(Mode::Desktop)), ("work", Some(Mode::Work)), ("fix", None)] {
         let r = answering(match kind {
             "desktop" => |p| if p.contains("bấm nút đồng ý") { json!({"kind":"desktop","plan":"kế hoạch KHÁC","go":false}) } else { json!({"plan":"mở Excel, lưu file"}) },
             "work" => |p| if p.contains("bấm nút đồng ý") { json!({"kind":"work","plan":"kế hoạch KHÁC","go":false}) } else { json!({"plan":"mở Excel, lưu file"}) },
-            _ => |p| if p.contains("bấm nút đồng ý") { json!({"kind":"fix","repo":"demo","plan":"kế hoạch KHÁC","go":false}) } else { json!({"plan":"mở Excel, lưu file"}) },
+            _ => |p| if p.contains("bấm nút đồng ý") { json!({"kind":"fix","repo":"demo","plan":"kế hoạch KHÁC","go":false}) } else { json!({"plan":"mở Excel, lưu file ĐỒNG-Ý-SỬA"}) },
         }).await;
         r.phone("1", json!({"type":"text","text":"làm bảng lương"})).await;
         assert_eq!(r.task().status, "asking");
         r.tap("a", "approve", r.task().rev).await;
-        let runs = r.runs.lock().unwrap().clone();
-        let run = runs.iter().find(|x| x.0 == mode).unwrap_or_else(|| panic!("{kind} did not start"));
-        assert!(run.1.contains("mở Excel, lưu file") && run.1.contains("làm nhé?") && !run.1.contains("KHÁC"), "{}", run.1);
+        let run = match mode {
+            Some(mode) => r.runs.lock().unwrap().iter().find(|x| x.0 == mode).map(|x| x.1.clone()),
+            None => crate::tests::told_sessions("ĐỒNG-Ý-SỬA").pop(),
+        };
+        let run = run.unwrap_or_else(|| panic!("{kind} did not start"));
+        assert!(run.contains("mở Excel, lưu file") && run.contains("làm nhé?") && !run.contains("KHÁC"), "{run}");
         assert!(r.app.db().owner_did(1, "duyệt plan").unwrap()[0].contains("mở Excel"));
         // It was for that run alone: other words lead to a plan that is shown first.
         assert_eq!(r.app.db().meta("agreed:1").unwrap().unwrap_or_default(), "");
@@ -140,7 +144,7 @@ async fn real_session_waits_for_a_yes_and_obeys_a_no() {
         let all = crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap().into(), mode: "auto".into(), running: Default::default(), seen: Default::default(), fake: None };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::sessions::Permit>();
         let start = crate::sessions::Start::New(crate::sessions::new_id());
-        let run = all.prompt("k", start, tmp.path(), "Chạy đúng một lệnh Bash: touch xong.txt . Rồi nói một câu là được hay không.", None, Some(tx), false, None, "");
+        let run = all.prompt("k", start, tmp.path(), "Chạy đúng một lệnh Bash: touch xong.txt . Rồi nói một câu là được hay không.", None, Some(tx), crate::sessions::Reach::Full, None, "");
         let answer = async {
             let p = rx.recv().await.unwrap();
             println!("{}", p.text);
@@ -156,11 +160,11 @@ async fn real_session_waits_for_a_yes_and_obeys_a_no() {
     assert!(a && !b && said.contains(crate::sessions::BLOCKED));
 }
 
-/// Code is read in the conversation before it leaves the computer, whether a fix or a session made it.
+/// Code is read in the conversation before it leaves the computer, on the branch the session made.
 #[tokio::test]
 async fn code_is_shown_where_it_is_approved() {
     let r = crate::tests::rig("fix").await;
-    r.toast("Phi Vo", "hàm add bị sai").await;
+    r.toast("Phi Vo", "hàm add bị sai SỬA NHÁNH").await;
     r.tap("a", "approve", r.task().rev).await;
     let t = r.task();
     let card = crate::flow::card(&t)["body"].as_str().unwrap().to_string();
@@ -174,7 +178,7 @@ async fn code_is_shown_where_it_is_approved() {
     let start = std::path::PathBuf::from(&t.worktree);
     let command = format!("cd \"{}\" && git push -u origin x", start.display());
     std::process::Command::new("git").args(["update-ref", "refs/remotes/origin/main", "HEAD~1"]).current_dir(&start).status().unwrap();
-    tx.send(crate::sessions::Permit { text: "Claude muốn chạy lệnh".into(), command, cwd: r.tmp.path().into(), answer }).unwrap();
+    tx.send(crate::sessions::Permit { text: "Claude muốn chạy lệnh".into(), command, path: String::new(), cwd: r.tmp.path().into(), answer, why: Default::default() }).unwrap();
     r.until(|r| !r.app.asks.lock().unwrap().is_empty()).await;
     let c = r.app.shown(&r.task());
     assert!(c["body"].as_str().unwrap().contains("CODE ĐÃ SỬA\n```\ndiff --git"), "{c}");

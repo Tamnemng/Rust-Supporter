@@ -128,7 +128,7 @@ impl Use {
             Use::Read => "Đọc tin và phân loại",
             Use::Reply => "Viết câu trả lời",
             Use::Suggest => "Gợi ý trong ô soạn",
-            Use::Code => "Sửa code",
+            Use::Code => "Kiểm lệnh agent chạy",
             Use::Other => "Việc khác",
         }
     }
@@ -147,7 +147,7 @@ impl Use {
     pub fn of(mode: Mode) -> Option<Use> {
         match mode {
             Mode::Read | Mode::Learn => Some(Use::Read),
-            Mode::Edit | Mode::Judge => Some(Use::Code),
+            Mode::Edit | Mode::Judge | Mode::Vet => Some(Use::Code),
             Mode::Work => Some(Use::Other),
             Mode::Desktop => None,
         }
@@ -935,7 +935,7 @@ impl Hub {
     /// the first one did nothing yet.
     #[allow(clippy::too_many_arguments)]
     pub async fn run_for(&self, claude: &Claude, list: Vec<Conn>, u: Use, prompt: &str, cwd: &Path, dirs: &[PathBuf], mode: Mode, limit: Duration, progress: Option<UnboundedSender<crate::sessions::Step>>, way: &str) -> Result<Value> {
-        let thinks = matches!(mode, Mode::Read | Mode::Learn | Mode::Judge);
+        let thinks = matches!(mode, Mode::Read | Mode::Learn | Mode::Judge | Mode::Vet);
         let mut first = String::new();
         let mut last = None;
         for (i, c) in list.iter().enumerate() {
@@ -977,7 +977,7 @@ impl Hub {
                 Ok(v)
             }
             // Another AI reads only what is in the prompt: no files.
-            _ if matches!(mode, Mode::Read | Mode::Learn | Mode::Judge) => {
+            _ if matches!(mode, Mode::Read | Mode::Learn | Mode::Judge | Mode::Vet) => {
                 let (rules, rest) = prompt.split_once(claude::RULES_END).unwrap_or(("", prompt));
                 Ok(claude::restored(self.think_one(claude, c, rules, rest, &claude::schema(mode), limit).await?))
             }

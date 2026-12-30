@@ -93,7 +93,7 @@ async fn a_reopened_task_survives_a_restart() {
 #[tokio::test]
 async fn more_about_code_that_was_pushed_starts_from_a_new_copy() {
     let r = crate::tests::rig("fix").await;
-    r.toast("Phi Vo", "hàm add bị sai").await;
+    r.toast("Phi Vo", "hàm add bị sai SỬA NHÁNH").await;
     r.tap("a", "approve", r.task().rev).await;
     let old = r.task();
     assert!(old.committed && old.status == "fixed");
@@ -105,7 +105,8 @@ async fn more_about_code_that_was_pushed_starts_from_a_new_copy() {
     r.tap("d", "approve", r.task().rev).await;
     let new = r.task();
     assert!(new.committed && !new.pushed && new.branch != old.branch && new.status == "fixed", "{} {}", new.status, new.question);
-    assert!(!std::path::Path::new(&old.worktree).exists() && r.branches().contains(&old.branch));
+    // The session's own worktree of the first branch is the repo's to keep, and that branch is on the server.
+    assert!(std::path::Path::new(&old.worktree).exists() && r.branches().contains(&old.branch));
 }
 
 /// The time only makes a guess. Claude reads both, and says "chuyện khác" here for whatever is about leave.

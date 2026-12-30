@@ -37,6 +37,23 @@ function jobsView(x) {
     return m < 60 ? m + ' phút' : Math.floor(m / 60) + ' giờ' + (m % 60 ? ' ' + m % 60 + ' phút' : '');
   }
   const tok = (n) => n == null ? '' : n >= 1000 ? Math.round(n / 1000) + 'k token' : n + ' token';
+  /** Seconds as "2 phút 32", "45 giây", "1 giờ 5 phút". */
+  function took(s) {
+    s = Math.max(0, Math.round(s || 0));
+    if (s < 60) return s + ' giây';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' phút' + (s % 60 ? ' ' + s % 60 : '');
+    return Math.floor(m / 60) + ' giờ' + (m % 60 ? ' ' + m % 60 + ' phút' : '');
+  }
+  /** "làm 2 phút 32 · chờ bạn 23 phút": the last session run, where the time went. */
+  function times(j) {
+    const t = j.times;
+    if (!t) return '';
+    const out = ['làm ' + took(t.work)];
+    if (t.owner > 0) out.push('chờ bạn ' + took(t.owner).replace(/ \d+$/, ''));
+    if (t.queue > 0) out.push('xếp hàng ' + took(t.queue).replace(/ \d+$/, ''));
+    return out.join(' · ');
+  }
   /** "😴 Đang ngủ · chờ Lan (SID) từ 14:20 · đã nhắc 1 lần" */
   function sleepWords(j) {
     const s = j.sleep || {}, w = s.wake || {}, why = [];
@@ -131,6 +148,7 @@ function jobsView(x) {
     const where = [j.repo, j.branch].filter(Boolean).join(' · ');
     const meta = [];
     if (j.col === 'run') meta.push(dur(Date.now() - (j.started || j.at)));
+    if (j.col === 'run' && j.lane?.rest) meta.push(j.lane.why);
     if (j.col === 'queue' && j.lane) meta.push('Thứ ' + j.lane.pos + ' · ' + j.lane.why);
     if (j.col === 'sleep') meta.push(sleepWords(j).replace(/^😴 Đang ngủ · /, ''));
     if (j.col === 'you') meta.push({ waiting: 'Chờ bạn duyệt', asking: 'Chờ bạn trả lời', fixed: 'Xong, chờ bạn xem' }[j.status] || '');
@@ -138,6 +156,7 @@ function jobsView(x) {
     const t = known.tokens[j.task];
     if (t != null && (j.col === 'run' || j.col === 'sleep')) meta.push(tok(t));
     if (j.held) meta.push('đã tạm dừng');
+    if (j.col !== 'run' && j.col !== 'queue' && times(j)) meta.push(times(j));
     const box = el('input', { type: 'checkbox', checked: on, tabIndex: -1, 'aria-label': 'Chọn việc #' + j.task, onclick: (e) => { e.stopPropagation(); choose(j.task, e.target.checked); } });
     const isCur = ui.focus.c === c && ui.focus.i === i;
     return el('div.jcard' + (on ? '.on' : '') + (j.rank >= 3 ? '.hot' : ''), { role: 'option', tabIndex: isCur ? 0 : -1, 'aria-selected': String(on), 'data-c': String(c), 'data-i': String(i),

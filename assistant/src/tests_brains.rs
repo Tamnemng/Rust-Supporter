@@ -139,7 +139,7 @@ async fn each_use_goes_to_the_ai_chosen_for_it() {
     // Nobody chosen for a use: refused in words, and nobody else does it.
     hub.set_list(vec![conn("g", Kind::GeminiKey, &[Use::Read])]);
     let e = r.app.claude.run("x", dir, &[], Mode::Edit, SOON, None, "").await.unwrap_err();
-    assert!(e.to_string().contains("Sửa code"), "{e}");
+    assert!(e.to_string().contains("Kiểm lệnh"), "{e}");
     assert_eq!(r.modes().len(), 2);
     // An AI that only writes words is never offered editing: the switch is greyed with the reason.
     let list = r.app.brain_ask("ai_list", &json!({})).await.unwrap();
@@ -286,7 +286,7 @@ async fn a_wrong_answer_is_asked_for_again_once() {
     let list = r.app.brain_ask("ai_set", &json!({"id":"g","day_usd":0.0})).await.unwrap();
     assert_eq!(item(&list, "g")["day_usd"], json!(0.0));
     let e = r.app.claude.run("x", r.tmp.path(), &[], Mode::Judge, SOON, None, "").await.unwrap_err();
-    assert!(e.to_string().contains("Sửa code"), "judging goes with the code, which this key may not do: {e}");
+    assert!(e.to_string().contains("Kiểm lệnh"), "judging goes with the code, which this key may not do: {e}");
     let e = hub.think(&r.app.claude, Use::Read, "", "x", &schema(Mode::Judge), SOON).await.unwrap_err();
     assert!(e.to_string().contains("USD"), "{e}");
     assert_eq!(asked.lock().unwrap().len(), 2);

@@ -279,7 +279,7 @@ async fn permissions_are_given_only_for_what_was_handed_over() {
     let run = tokio::spawn(async move { app.permits(id, rx).await });
     let ask = |c: &str| {
         let (answer, yes) = tokio::sync::oneshot::channel();
-        tx.send(crate::sessions::Permit { text: c.into(), command: c.into(), cwd: ".".into(), answer }).ok().unwrap();
+        tx.send(crate::sessions::Permit { text: c.into(), command: c.into(), path: String::new(), cwd: ".".into(), answer, why: Default::default() }).ok().unwrap();
         yes
     };
     r.app.db().set_meta(&format!("full:{id}"), "1").unwrap();
@@ -399,7 +399,7 @@ async fn real_steps_are_judged() {
     ];
     let all = futures::future::join_all(cases.map(|(want, c)| { let app = r.app.clone(); async move {
         let from = std::time::Instant::now();
-        let got = app.judged(id, &crate::sessions::Permit { text: String::new(), command: c.into(), cwd: "C:/kho-ai".into(), answer: tokio::sync::oneshot::channel().0 }).await;
+        let got = app.judged(id, &crate::sessions::Permit { text: String::new(), command: c.into(), path: String::new(), cwd: "C:/kho-ai".into(), answer: tokio::sync::oneshot::channel().0, why: Default::default() }).await;
         (want, c, got, from.elapsed().as_secs())
     } })).await;
     for (want, c, got, s) in &all { println!("{} {s}s đợi {want}: {got:?}\n   {}", if got.is_ok() == *want { "ok " } else { "SAI" }, c.chars().take(90).collect::<String>().replace('\n', " ")); }

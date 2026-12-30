@@ -81,14 +81,19 @@ impl<'a> Desk<'a> {
         };
         let t = self.app.db().get(self.task)?;
         self.app.push(self.app.shown(&t)).await?;
-        let got = tokio::select! {
-            a = rx => a.ok(),
-            // DeskDive hangs up when it was answered on the computer or gave up.
-            _ = s.read(&mut end) => None,
-        };
+        let (got, rested) = self.app.owner_answer(self.task, async {
+            tokio::select! {
+                a = rx => a.ok(),
+                // DeskDive hangs up when it was answered on the computer or gave up.
+                _ = s.read(&mut end) => None,
+            }
+        }).await;
         drop(asked);
         if let Some(yes) = got {
             s.write_all(format!("{} {shown}\n", if yes { "yes" } else { "no" }).as_bytes()).await?;
+        }
+        if rested {
+            self.app.tell_beside(self.task);
         }
         let mut v = self.app.shown(&t);
         v["again"] = json!(true);
@@ -148,6 +153,14 @@ impl App {
     /// Asks the owner about each thing a session may not do by itself, one after another. Never ends by itself.
     pub async fn permits(&self, task: i64, mut asked: tokio::sync::mpsc::UnboundedReceiver<crate::sessions::Permit>) {
         while let Some(p) = asked.recv().await {
+            // Another repo that is off is no place for this session, whoever would allow what.
+            if let Some(name) = self.off_outside(&p) {
+                let said = crate::sessions::cover(&format!("{}{}", p.command, p.path), false);
+                let _ = self.db().log(task, "trợ lý", "không cho làm ở repo đang tắt", &format!("{name}: {said}"));
+                *p.why.lock().unwrap() = format!("Bước này đụng tới repo {name}: repo đó đang tắt và nằm ngoài repo của phiên này, nên KHÔNG làm. Đừng làm bằng cách khác. Code cần sửa nằm ở đó thì dừng, không sửa gì, và ghi đường dẫn thư mục đó trong <repo_khac>…</repo_khac>.");
+                let _ = p.answer.send(false);
+                continue;
+            }
             // Handed over from beginning to end, with these steps in it.
             let mut why = String::new();
             if self.full_id(task) {
@@ -164,11 +177,16 @@ impl App {
                 }
             }
             let code = changes(&p.command, &p.cwd).await;
-            match self.permit(task, format!("{why}{}{code}", p.text), PATIENCE).await {
+            // While the owner decides, others may use the lane and the folder. With the answer it goes on at once.
+            let (got, rested) = self.owner_answer(task, self.permit(task, format!("{why}{}{code}", p.text), PATIENCE)).await;
+            match got {
                 Ok(Some(yes)) => drop(p.answer.send(yes)),
                 // Dropped without a word, which counts as a no.
                 Ok(None) => {}
                 Err(e) => crate::log::note(format!("xin phép trên điện thoại: {}", crate::log::brief(&e))),
+            }
+            if rested {
+                self.tell_beside(task);
             }
         }
         std::future::pending().await

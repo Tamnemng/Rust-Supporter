@@ -470,7 +470,7 @@ slackView.conv = (z) => {
     const c = K.chats.get(chat), p = pane(chat), t = K.talks[chat], back = mid.firstChild !== p.node;
     if (back) {
       const o = mid.firstChild?.pane;
-      if (o) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
+      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
       mid.replaceChildren(p.node);
     }
     head(p, c); tabs(p);

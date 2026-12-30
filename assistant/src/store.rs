@@ -904,6 +904,7 @@ impl Db {
     }
 
     /// Whether the owner approved a plan since the task was last taken up.
+    #[cfg(test)]
     pub fn approved(&self, task: i64) -> Result<bool> {
         let before = self.meta(&format!("yes:{task}"))?.and_then(|n| n.parse().ok()).unwrap_or(0);
         Ok(self.owner_did(task, "duyệt plan")?.len() > before)

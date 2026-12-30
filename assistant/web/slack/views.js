@@ -121,7 +121,7 @@ slackView.views = (z) => {
     const node = V[at]();
     if (mid.firstChild !== node) {
       const o = mid.firstChild?.pane;
-      if (o) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
+      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
       mid.replaceChildren(node);
     }
   }

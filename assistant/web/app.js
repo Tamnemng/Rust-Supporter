@@ -1075,6 +1075,32 @@
     want.forEach((n, k) => { const c = a.childNodes[k]; if (c !== n) a.insertBefore(n, c || null); });
     return true;
   }
+  // ---- where the owner was reading ----
+  // A pane that leaves the page, or is hidden, loses its place: the browser puts it back at the top. So each place is
+  // noted while it can be seen, and given back as soon as the pane is there again.
+  const PANES = '.mbody,.abody,.alt,.rows', spots = new WeakMap(), tops = new Map();
+  const seenAt = (n) => ({ top: n.scrollTop, low: n.scrollHeight - n.scrollTop - n.clientHeight < 60 });
+  app.addEventListener('scroll', (e) => {
+    const n = e.target;
+    if (!n.isConnected || !n.clientHeight || spots.get(n)?.gone) return;
+    if (n.matches(PANES)) spots.set(n, seenAt(n));
+    // The parts of the assistant are made anew each time, so their places go by name.
+    else if (n.matches('.shell>.list')) tops.set(stamp.split('/')[0], seenAt(n));
+    else if (n.matches('.main>.body')) tops.set(stamp, seenAt(n));
+  }, true);
+  const inside = (n) => n.nodeType !== 1 ? [] : [...(n.matches(PANES) ? [n] : []), ...n.querySelectorAll(PANES)];
+  new MutationObserver((all) => {
+    let any = false;
+    for (const m of all) for (const n of m.type === 'attributes' ? [m.target] : m.removedNodes) for (const p of inside(n)) { const at = spots.get(p); if (at) at.gone = any = true; }
+    if (!any && !all.some((m) => m.addedNodes?.length)) return;
+    for (const p of app.querySelectorAll(PANES)) {
+      const at = spots.get(p);
+      if (!at?.gone || !p.clientHeight) continue;
+      at.gone = false;
+      // Whoever opened it at a place of its own is right.
+      if (p.scrollTop < 1 && at.top > 0) p.scrollTop = at.low ? p.scrollHeight : at.top;
+    }
+  }).observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   function paint(force) {
     forced ||= !!force;
     if (down && Date.now() - down < 1500 && !force) { due = true; setTimeout(() => { if (due) draw(); }, 1600); return; }
@@ -1129,12 +1155,12 @@
     let kept = false;
     if (ui.code && !ui.code.busy && ui.code.sig !== codeSig(ui.code.task)) codeLoad();
     const [old, body] = [shell.querySelector(':scope>.list'), shell.querySelector('.main .body')];
-    const [listTop, bodyTop] = [stamp.split('/')[0] === ui.tab ? old?.scrollTop ?? 0 : 0, body?.scrollTop ?? 0];
+    const [listTop, bodyTop] = [stamp.split('/')[0] === ui.tab && old ? old.scrollTop : tops.get(ui.tab)?.top ?? 0, body?.scrollTop ?? 0], left = same ? null : tops.get(now);
     // A task that was talked about reads like a chat: from its end, where its card and the box are.
     const chatty = ui.tab === 'slack' || ui.tab === 'claude' || at === 'assistant' || at == null || ui.tab === 'tasks' && typeof at === 'number' && inBox('task:' + at).length > 0;
-    const stick = chatty && (!same || !settled || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 60);
+    const stick = chatty && !(left && !left.low) && (!same || !settled || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 60);
     const typing = document.activeElement?.matches?.('input,textarea,select') ? document.activeElement : null;
-    const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'), flip('Tự sửa code', S.settings.autopilot, 'autopilot', 'Ai nhờ sửa lỗi thì trợ lý tự sửa trên nhánh riêng rồi báo kết quả. Đẩy lên server vẫn chờ bạn bấm.'),
+    const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'),
       flip('Tự trả lời chat riêng', S.settings.auto_all, 'auto_all', 'Ai nhắn riêng cho bạn cũng được trả lời ngay bằng tên bạn, không hỏi lại.')] : null);
     const kids = MAINS[ui.tab](at).flat(9).filter(Boolean);
     const extra = ui.tab === 'tasks' ? codeSide() : null, was = shell.querySelector(':scope>.side');
@@ -1158,7 +1184,7 @@
     shell.classList.toggle('code', !!extra?.code);
     (list.isConnected ? list : shell.querySelector(':scope>.list')).scrollTop = listTop;
     const b = shell.querySelector('.main .body');
-    if (b && (stick || !kept)) b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : 0;
+    if (b && (stick || !kept)) b.scrollTop = stick ? b.scrollHeight : same ? bodyTop : left?.top ?? 0;
     if (focused && same && !(typing && typing.isConnected)) [...app.querySelectorAll('[data-k]')].find((x) => x.dataset.k === focused)?.focus({ preventScroll: true });
     if (extra?.code) { const cb = app.querySelector('.side>.body'); if (cb) cb.scrollTop = ui.code.top; }
     if (ui.refocus) {

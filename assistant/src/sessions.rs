@@ -65,9 +65,28 @@ pub struct Permit {
     pub text: String,
     /// The command itself, and where it would run.
     pub command: String,
+    /// The file a tool such as Edit or Write is aimed at, as Claude wrote it.
+    pub path: String,
     pub cwd: PathBuf,
     pub answer: oneshot::Sender<bool>,
+    /// Why a no was said without the owner, for Claude to hear instead of "the owner said no".
+    pub why: Arc<Mutex<String>>,
 }
+
+/// What a run may reach. `Look` and `Guarded` are for runs started by other people's words.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reach {
+    /// The owner's own settings and tools.
+    Full,
+    /// Files in its folder and nothing else, whatever the owner's settings allow.
+    Look,
+    /// A look-up by the agent of a repo with its own kit (kit.rs): its skills, subagents and programs, and every command
+    /// comes as a Permit to be judged, also those of subagents. Nothing changes files.
+    Guarded,
+}
+
+/// What Claude hears when a command of a guarded look-up is refused.
+pub const LOOK_NO: &str = "Lệnh này không nằm trong phần chỉ đọc. Dùng cách đọc khác, hoặc ghi điều cần chủ làm vào can_hoi.";
 
 pub struct Sessions {
     pub exe: PathBuf,
@@ -120,6 +139,20 @@ fn valid(id: &str) -> bool {
     id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+/// For tests: what an agent leaves after a change of code, a branch with one commit in a worktree beside its folder.
+#[cfg(test)]
+fn fake_branch(cwd: &Path) -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let branch = format!("fix/t-{n}");
+    let wt = cwd.parent().and_then(Path::parent).unwrap_or(cwd).join(format!("wt-{n}")).to_string_lossy().into_owned();
+    let git = |dir: &Path, args: &[&str]| drop(std::process::Command::new("git").current_dir(dir).args(args).output());
+    git(cwd, &["worktree", "add", "-q", "-b", branch.as_str(), wt.as_str(), "HEAD"]);
+    let _ = std::fs::write(Path::new(&wt).join("a.txt"), "a+b");
+    git(Path::new(&wt), &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "sửa"]);
+    branch
+}
+
 pub fn new_id() -> String {
     use aes_gcm::aead::{OsRng, rand_core::RngCore};
     let mut b = [0u8; 16];
@@ -140,15 +173,18 @@ impl Sessions {
     }
 
     /// Runs one prompt to the end. Returns the session id to continue from and the answer.
-    /// What Claude says and does on the way goes to `progress`. `look_only` is for runs started by other people's words:
-    /// it can read files in its folder and nothing else, whatever the owner's settings allow.
-    /// `screen` is for the owner's own work and is left out of such a run.
+    /// What Claude says and does on the way goes to `progress`. `reach` says what the run may touch (see `Reach`).
+    /// `screen` is for the owner's own work and is left out of the other kinds of run.
     /// `never`: what this run may not do even where the owner's settings allow it.
     /// `permits` takes what needs the owner's yes. Without it all of that is refused.
     #[allow(clippy::too_many_arguments)]
-    pub async fn prompt(&self, key: &str, start: Start, cwd: &Path, text: &str, progress: Option<mpsc::UnboundedSender<Step>>, permits: Option<mpsc::UnboundedSender<Permit>>, look_only: bool, screen: Option<Screen>, never: &str) -> Result<(String, String)> {
+    pub async fn prompt(&self, key: &str, start: Start, cwd: &Path, text: &str, progress: Option<mpsc::UnboundedSender<Step>>, permits: Option<mpsc::UnboundedSender<Permit>>, reach: Reach, screen: Option<Screen>, never: &str) -> Result<(String, String)> {
         if !cwd.is_dir() {
             bail!("không có thư mục {}", cwd.display());
+        }
+        // Without somebody to judge each command, the repo's own rules would decide what runs.
+        if reach == Reach::Guarded && permits.is_none() {
+            bail!("tra code theo bộ hướng dẫn của repo cần có người xét từng lệnh");
         }
         #[cfg(test)]
         if let Some(f) = self.fake {
@@ -167,27 +203,52 @@ impl Sessions {
             if text.contains("XIN QUYỀN") {
                 let (answer, yes) = oneshot::channel();
                 let ask = json!({"tool_name":"Bash","input":{"command":"swm.exe jira exec spec.json --confirm","description":"tạo Task"}});
-                let _ = permits.unwrap().send(Permit { text: wants(&ask, cwd), command: String::new(), cwd: cwd.into(), answer });
+                let _ = permits.unwrap().send(Permit { text: wants(&ask, cwd), command: String::new(), path: String::new(), cwd: cwd.into(), answer, why: Default::default() });
                 return Ok((id, if yes.await == Ok(true) { "đã tạo Task <tra_loi_slack>dạ xong ạ</tra_loi_slack>".into() } else { format!("chưa tạo\n\n⚠️ 1 {BLOCKED}") }));
+            }
+            // Like an agent that changed code: a branch of its own in a worktree beside the repo, with one commit. One that
+            // goes on with work on a branch stays on it.
+            if text.contains("SỬA NHÁNH") && !text.contains("đã có code trên nhánh") {
+                return Ok((id, format!("{} <nhanh>{}</nhanh>", f(&text), fake_branch(cwd))));
+            }
+            // Like an agent that brought a repo here: "…/FAKE-CLONE/<name>.git" becomes a repo of that name.
+            if let Some(name) = text.split("FAKE-CLONE/").nth(1).and_then(|x| x.split(['.', '"', ' ', '\n']).next()).filter(|_| text.contains("git clone")) {
+                let to = cwd.join(name);
+                std::fs::create_dir_all(&to)?;
+                for args in [&["init", "-q"][..], &["commit", "-q", "--allow-empty", "-m", "x"]] {
+                    std::process::Command::new("git").current_dir(&to).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).output()?;
+                }
             }
             return Ok((id, f(&text)));
         }
         let mut c = command(&self.exe);
         c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"])
             .args(if permits.is_some() { &["--permission-prompts", "host", "--permission-prompt-tool", "stdio"][..] } else { &["--permission-prompts", "none"] });
-        if look_only {
-            c.args(["--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob"]).args(["--disallowedTools", &crate::claude::secrets()]);
-        } else {
-            c.args(["--permission-mode", &self.mode]);
-            if !never.is_empty() {
-                c.args(["--disallowedTools", never]);
+        match reach {
+            Reach::Look => {
+                c.args(["--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob"]).args(["--disallowedTools", &crate::claude::secrets()]);
             }
-            if let Some(s) = &screen {
-                // A step may wait for its turn and for the owner's answer.
-                c.env("MCP_TOOL_TIMEOUT", "1200000");
-                c.args(["--mcp-config", &s.config, "--allowedTools", "mcp__deskdive", "--append-system-prompt", &s.rules]);
+            Reach::Guarded => {
+                // The ask rule wins over the repo's own allow rules, so every command comes here, also from subagents.
+                // Each command starts in the folder of the run, which is the folder it is judged in.
+                c.env("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1");
+                c.args(["--permission-mode", "default", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Skill,Agent,Bash"])
+                    .args(["--settings", r#"{"permissions":{"ask":["Bash","PowerShell"]}}"#])
+                    .args(["--disallowedTools", &format!("{},Edit,Write,NotebookEdit,WebFetch,WebSearch", crate::claude::secrets())]);
+            }
+            Reach::Full => {
+                c.args(["--permission-mode", &self.mode]);
+                if !never.is_empty() {
+                    c.args(["--disallowedTools", never]);
+                }
+                if let Some(s) = &screen {
+                    // A step may wait for its turn and for the owner's answer.
+                    c.env("MCP_TOOL_TIMEOUT", "1200000");
+                    c.args(["--mcp-config", &s.config, "--allowedTools", "mcp__deskdive", "--append-system-prompt", &s.rules]);
+                }
             }
         }
+        let guarded = reach == Reach::Guarded;
         let (flag, id) = match &start {
             Start::New(id) => ("--session-id", id),
             Start::Continue(id) | Start::Fork(id) => ("--resume", id),
@@ -204,7 +265,7 @@ impl Sessions {
         let _listed = self.list(key, Live { run: 0, since: now(), stop, more })?;
         let held = screen.as_ref().map_or_else(Default::default, |s| s.waits.clone());
         let work = async {
-            let (answered, mut answers) = mpsc::unbounded_channel::<(Value, Value, Option<bool>)>();
+            let (answered, mut answers) = mpsc::unbounded_channel::<(Value, Value, Option<bool>, String)>();
             let (mut child, job) = crate::job::spawn(c.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))
                 .context("không chạy được Claude Code trên máy tính (có thể đã bị gỡ hoặc đang cập nhật)")?;
             let mut stdin = child.stdin.take().unwrap();
@@ -228,15 +289,15 @@ impl Sessions {
                         (waiting, sent) = (waiting + 1, sent + 1);
                         let _ = stdin.write_all(&user(&t)).await;
                     }
-                    Some((id, input, yes)) = answers.recv() => {
+                    Some((id, input, yes, why)) = answers.recv() => {
                         held.lock().unwrap().answered();
-                        let _ = stdin.write_all(&decision(&id, &input, yes)).await;
+                        let _ = stdin.write_all(&decision(&id, &input, yes, guarded, &why)).await;
                     }
                     line = lines.next_line() => {
                         let Some(line) = line? else { bail!(explain(&errors.await.unwrap_or_default())) };
                         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                         self.seen.line(&v);
-                        self.seen.spent(if look_only { "Tra code" } else { "Phiên Claude" }, &v);
+                        self.seen.spent(if reach == Reach::Full { "Phiên Claude" } else { "Tra code" }, &v);
                         turned.extend(turned_away(&v));
                         match v["type"].as_str() {
                             Some("control_request") if v["request"]["subtype"] == "can_use_tool" => {
@@ -244,12 +305,15 @@ impl Sessions {
                                 held.lock().unwrap().ask();
                                 let (id, input) = (v["request_id"].clone(), r["input"].clone());
                                 let (answer, yes) = oneshot::channel();
-                                // These are questions to somebody at the computer, which a yes does not answer.
-                                let asks = !matches!(r["tool_name"].as_str(), Some("AskUserQuestion" | "ExitPlanMode"));
-                                let sent = asks && permits.as_ref().is_some_and(|p| p.send(Permit { text: wants(r, cwd), command: s_of(&input["command"]), cwd: cwd.into(), answer }).is_ok());
+                                // These are questions to somebody at the computer, which a yes does not answer. A guarded
+                                // look-up has only its commands judged; anything else it asks for is a no.
+                                let asks = !matches!(r["tool_name"].as_str(), Some("AskUserQuestion" | "ExitPlanMode")) && (!guarded || r["tool_name"] == "Bash");
+                                let why: Arc<Mutex<String>> = Default::default();
+                                let sent = asks && permits.as_ref().is_some_and(|to| to.send(Permit { text: wants(r, cwd), command: s_of(&input["command"]), path: aimed_at(&input), cwd: cwd.into(), answer, why: why.clone() }).is_ok());
                                 tokio::spawn(async move {
                                     let yes = if sent { yes.await.ok() } else { None };
-                                    let _ = answered.send((id, input, yes));
+                                    let why = why.lock().unwrap().clone();
+                                    let _ = answered.send((id, input, yes, why));
                                 });
                             }
                             Some("user") if v["isReplay"] == true => waiting -= 1,
@@ -359,14 +423,22 @@ fn s_of(v: &Value) -> String {
     v.as_str().unwrap_or("").into()
 }
 
-/// Answers Claude's request. No answer is a no.
-fn decision(id: &Value, input: &Value, yes: Option<bool>) -> Vec<u8> {
+/// Answers Claude's request. No answer is a no. `look`: the run is a guarded look-up, where a no only means that this
+/// way of reading is not one that is let through. `why`: a no that was said without the owner, and why.
+fn decision(id: &Value, input: &Value, yes: Option<bool>, look: bool, why: &str) -> Vec<u8> {
     let r = match yes {
         Some(true) => json!({"behavior":"allow","updatedInput":input}),
+        _ if look => json!({"behavior":"deny","message":LOOK_NO}),
+        Some(false) if !why.is_empty() => json!({"behavior":"deny","message":why}),
         Some(false) => json!({"behavior":"deny","message":"Chủ đã xem trên điện thoại và KHÔNG cho phép. Đừng làm bước này bằng cách khác."}),
         None => json!({"behavior":"deny","message":"Không có ai trả lời. Bước này CHƯA được làm, đừng làm bằng cách khác. Cần hỏi chủ thì ghi vào can_hoi."}),
     };
     format!("{}\n", json!({"type":"control_response","response":{"subtype":"success","request_id":id,"response":r}})).into_bytes()
+}
+
+/// The file a tool such as Edit, Write or NotebookEdit is aimed at.
+fn aimed_at(input: &Value) -> String {
+    ["file_path", "notebook_path", "path"].iter().find_map(|k| input[*k].as_str()).unwrap_or("").into()
 }
 
 /// What Claude wants to do, for the owner to read before saying yes. Nothing is left out without saying so.
