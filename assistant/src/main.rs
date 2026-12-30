@@ -28,6 +28,9 @@ mod claude;
 mod config;
 mod confirm;
 mod flow;
+mod files;
+#[cfg(test)]
+mod tests_files;
 mod full;
 mod gate;
 #[cfg(test)]
@@ -82,6 +85,9 @@ mod tests_demo;
 #[cfg(test)]
 mod tests_owed;
 mod toasts;
+mod trace;
+#[cfg(test)]
+mod tests_trace;
 mod twins;
 #[cfg(test)]
 mod tests_twins;
@@ -405,6 +411,41 @@ async fn watch_toasts(app: Arc<App>) -> Result<()> {
     }
 }
 
+/// How often the pulse is looked at, and how many looks without one mean that the assistant hangs.
+const PULSE: Duration = Duration::from_secs(10);
+const STILL: u32 = 12;
+
+/// Says once when nothing moved for `most` looks in a row. Looks are counted, not time, so that a computer that slept
+/// is not taken for a program that hangs.
+fn stands(last: &mut (u64, u32), beat: u64, most: u32) -> bool {
+    *last = if beat == last.0 { (beat, last.1 + 1) } else { (beat, 0) };
+    last.1 == most
+}
+
+/// A lock that nobody lets go of stops every part at once, and then nothing inside can say so. A thread of its own
+/// notices it and ends the program; RSP starts it again within seconds, and interrupted work is taken up as after any start.
+fn guard(app: &Arc<App>) {
+    let beats = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (b, a) = (beats.clone(), app.clone());
+    tokio::spawn(async move { loop {
+        drop(a.db());
+        b.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    } });
+    std::thread::spawn(move || {
+        let mut last = (0, 0);
+        loop {
+            std::thread::sleep(PULSE);
+            if stands(&mut last, beats.load(std::sync::atomic::Ordering::Relaxed), STILL) {
+                // Beside this thread: what hangs may be the log itself.
+                std::thread::spawn(|| note("trợ lý bị treo 2 phút, tự khởi động lại"));
+                std::thread::sleep(Duration::from_secs(1));
+                std::process::exit(1);
+            }
+        }
+    });
+}
+
 /// Returns after the computer slept, when a connection looks alive but is not.
 async fn slept() {
     loop {
@@ -493,6 +534,7 @@ async fn run(cfg: Config) -> Result<()> {
     app.outbox = Some(Notify::new());
     let app = Arc::new(app);
     note(format!("trợ lý {} đã chạy", env!("CARGO_PKG_VERSION")));
+    guard(&app);
     // Before anything else, so that nothing is taken up for the assistant while it may not work.
     report("xem Claude", app.claude_look().await.map(drop));
     let a = app.clone();

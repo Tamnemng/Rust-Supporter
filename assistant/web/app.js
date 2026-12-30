@@ -450,7 +450,7 @@
   }
   function composer(k, hint, send, more = {}) {
     const box = el('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, value: ui.drafts[k] || '', 'data-k': 'say:' + k });
-    const fit = () => grow(box, 220, box.closest('.composer'));
+    const fit = () => grow(box, more.most?.() || 220, box.closest('.composer'));
     const go = async () => {
       const text = box.value.trim();
       if (!text) return;
@@ -483,11 +483,16 @@
         const cards = S.tasks.filter((t) => t.mine && waits(t) && !rows.some((v) => v.task === t.task)).sort((a, b) => a.at - b.at);
         const last = rows.at(-1), busy = last?.type === 'me' && Date.now() - last.at < 600000 && !cards.some((t) => t.at >= last.at);
         const beside = !pane && matchMedia('(min-width:1000px)').matches;
+        // work.js draws the talk, the line of what runs and the box the way Claude Code does, when it is there.
+        const w = addons.work, mineRuns = S.tasks.filter((t) => t.mine && runs(t));
+        const box = composer('assistant', 'Giao việc cho trợ lý', (text, id, bad) => tell({ type: 'text', text, id }, bad), w ? { most: w.most } : undefined);
         return page(head('Trợ lý', S.settings.status ? 'Trạng thái của bạn: ' + S.settings.status : 'Nhắn việc bạn muốn làm',
+          w?.button?.('assistant') || null,
           beside ? el('button.btn', { type: 'button', title: 'Vừa chat Slack vừa nhắn trợ lý', onclick: () => { sp?.beside('tasks/assistant'); open('slack', sl.K.last || null); } }, 'Đặt cạnh Slack') : null,
-          pane ? null : el('button.btn', { type: 'button', onclick: () => open('tasks', null) }, 'Danh sách việc')), [rows.length ? null : el('p.empty', null, 'Ví dụ: "Tìm hiểu giúp tôi nên mua máy in nào", "Nhắc tôi 3h chiều gọi khách", "Sửa lỗi nút Lưu trong repo web".'), talk([...rows, ...waiting('assistant')], true), cards.map((t) => el('div', null, cardOf(t), el('button.link', { onclick: () => open('tasks', t.task) }, 'Mở việc này'))),
-          S.tasks.some((t) => t.mine && runs(t)) ? stops(S.tasks.filter((t) => t.mine && runs(t))) : busy ? el('p.empty', null, 'Trợ lý đang xem…') : null],
-          composer('assistant', 'Giao việc cho trợ lý', (text, id, bad) => tell({ type: 'text', text, id }, bad)));
+          pane ? null : el('button.btn', { type: 'button', onclick: () => open('tasks', null) }, 'Danh sách việc')), [rows.length ? null : el('p.empty', null, 'Ví dụ: "Tìm hiểu giúp tôi nên mua máy in nào", "Nhắc tôi 3h chiều gọi khách", "Sửa lỗi nút Lưu trong repo web".'),
+          w ? w.stream('assistant', [...rows, ...waiting('assistant')], null, { link: true, runs: mineRuns, busy, cards }) : talk([...rows, ...waiting('assistant')], true), cards.map((t) => el('div', null, cardOf(t), el('button.link', { onclick: () => open('tasks', t.task) }, 'Mở việc này'))),
+          w ? null : mineRuns.length ? stops(mineRuns) : busy ? el('p.empty', null, 'Trợ lý đang xem…') : null],
+          w ? w.composer('assistant', box) : box);
       }
       if (typeof at !== 'number') return page(head('', ''), el('p.empty', null, 'Chọn một việc.'));
       const more = opened?.at === at ? opened.v : null;
@@ -498,8 +503,11 @@
       // Before the feed began there is only the log.
       const old = (more?.log || []).filter((l) => LOGGED[l.what] && l.who === 'chủ' && (!rows.length || +new Date(l.at.replace(' ', 'T')) < rows[0].at - 2000))
         .map((l) => l.what === 'dặn' ? { type: 'me', at: +new Date(l.at.replace(' ', 'T')), text: l.text } : { type: 'me', action: true, at: +new Date(l.at.replace(' ', 'T')), text: LOGGED[l.what].slice(4) });
-      return page(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : '')), [addons.jobs?.line?.(t) || null, talk([...old, ...rows, ...waiting(box)]), cardOf(t), runs(t) ? stops([t]) : null],
-        t.status === 'closed' && !t.mine ? null : composer(box, waits(t) ? 'Trả lời hoặc dặn cách làm' : 'Nhắn thêm về việc này', (text, id, bad) => tell({ type: 'text', task: at, text, id }, bad)));
+      const w = addons.work;
+      const say = t.status === 'closed' && !t.mine ? null : composer(box, waits(t) ? 'Trả lời hoặc dặn cách làm' : 'Nhắn thêm về việc này', (text, id, bad) => tell({ type: 'text', task: at, text, id }, bad), w ? { most: w.most } : undefined);
+      return page(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : ''), w?.button?.(at, t) || null),
+        [addons.jobs?.line?.(t) || null, w ? w.stream(at, [...old, ...rows, ...waiting(box)], t) : talk([...old, ...rows, ...waiting(box)]), cardOf(t), runs(t) && !w ? stops([t]) : null],
+        w && say ? w.composer(at, say, t) : say);
     },
     slack(at) {
       if (!on() || !at || !S.chats.some((x) => x.chat === at)) return page(head('Slack', ''), sl.K.known ? sl.signin() : el('p.empty', null, 'Đang mở…'));
@@ -941,6 +949,13 @@
     place,
     go: (tab, at) => open(tab, at),
     halt, lastStep, on, tell, dialog, field, rich, composer, choose, draw: (f) => draw(f), slack: () => sl, part: (k) => addons[k], day, ago, clock,
+    talk, where: () => ({ tab: ui.tab, at: ui.at[ui.tab] }),
+    /** Opens a file of a repository in the page "Code", by the name that page knows the repository by. */
+    openCode: (repo, path) => {
+      open('code', null);
+      const f = codeFrame, go = () => f?.contentWindow?.postMessage({ rsp: 'open', repo, path }, location.origin);
+      if (f?.dataset.loaded) go(); else f?.addEventListener('load', go, { once: true });
+    },
   };
   /** The bubble is made the first time the assistant is open, so nothing of it is there before. */
   function startBubble() {
@@ -953,7 +968,7 @@
   function startParts() {
     if (!bubbleOnly) sp = splitView(forOthers, { pane, extra, link: (to) => location.pathname + '#' + secret + '/' + to });
     if (typeof window.lookView === 'function') lk = window.lookView(forOthers);
-    for (const [k, f] of Object.entries({ skills: window.skillsView, brains: window.brainsView, suggest: window.suggestView, jobs: window.jobsView, aide: window.aideView, devices: window.devicesView, twins: window.twinsView })) if (f) addons[k] = f(forOthers) || {};
+    for (const [k, f] of Object.entries({ skills: window.skillsView, brains: window.brainsView, suggest: window.suggestView, jobs: window.jobsView, work: window.workView, aide: window.aideView, devices: window.devicesView, twins: window.twinsView })) if (f) addons[k] = f(forOthers) || {};
     if (!extra && typeof window.newsView === 'function') {
       nw = window.newsView(forOthers);
       const pill = nw?.pill?.();
@@ -1063,11 +1078,14 @@
   function renew(body, next) {
     const [a, b] = [body.firstElementChild, next.firstElementChild];
     if (body.className !== next.className || body.children.length !== 1 || next.children.length !== 1 || !a.matches('.col') || !b.matches('.col')) return false;
-    const old = [...a.childNodes].filter((n) => n.matches?.('.msg,.steps,.pick'));
+    // A part that keeps itself up to date (work.js) stands in the new drawing as an empty holder with the same name.
+    const kept = (n) => n.matches?.('.msg,.steps,.pick,[data-keep]');
+    const same = (o, n) => n.dataset.keep ? o.dataset.keep === n.dataset.keep : o.isEqualNode(n);
+    const old = [...a.childNodes].filter(kept);
     let i = 0;
     const want = [...b.childNodes].map((n) => {
-      if (!n.matches?.('.msg,.steps,.pick')) return n;
-      for (let j = i; j < Math.min(old.length, i + 20); j++) if (old[j].isEqualNode(n)) { i = j + 1; return old[j]; }
+      if (!kept(n)) return n;
+      for (let j = i; j < Math.min(old.length, i + 20); j++) if (same(old[j], n)) { i = j + 1; return old[j]; }
       return n;
     });
     const keep = new Set(want);
@@ -1144,7 +1162,7 @@
     sl.railPaint();
     if (mode === 'code') {
       // Made when first opened and kept, so what was open in it stays.
-      codeFrame ||= el('iframe.code-frame', { src: 'code#' + secret, title: 'Code' });
+      codeFrame ||= el('iframe.code-frame', { src: 'code#' + secret, title: 'Code', onload: (e) => { e.target.dataset.loaded = '1'; } });
       if (!shell.contains(codeFrame)) shell.append(codeFrame);
       codeFrame.hidden = false;
       shell.classList.add('open'); shell.classList.remove('three', 'code');
@@ -1163,7 +1181,7 @@
     const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'),
       flip('Tự trả lời chat riêng', S.settings.auto_all, 'auto_all', 'Ai nhắn riêng cho bạn cũng được trả lời ngay bằng tên bạn, không hỏi lại.')] : null);
     const kids = MAINS[ui.tab](at).flat(9).filter(Boolean);
-    const extra = ui.tab === 'tasks' ? codeSide() : null, was = shell.querySelector(':scope>.side');
+    const extra = ui.tab === 'tasks' ? codeSide() || addons.work?.side?.(at) || null : null, was = shell.querySelector(':scope>.side');
     const foot = shell.querySelector('.main .composer'), focused = document.activeElement?.dataset?.k;
     if (same && !forced && old && body && !!foot === kids.some((k) => k.matches('.composer')) && was?.dataset.of === extra?.key) {
       // The box being typed in stays the very same one: a new one would break off a word that is being composed.
@@ -1253,6 +1271,7 @@
         feed = [...feed, ...v.feed.filter((x) => !known.has(x.n))].slice(-3000);
         last = v.last;
         mineNow = mineNow.filter((m) => !feed.some((x) => x.cid === m.cid));
+        if (v.feed.length) addons.work?.heard?.(v.feed);
         // Whether Claude is connected comes with every answer. It is taken in before anything is drawn.
         setGate(v.claude || S.settings?.claude);
         S.twin = v.twin || null;

@@ -5,6 +5,22 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 ## Bản tới
 
 ### Mới
+- Trang của một việc giống Claude Code trong VS Code: thấy từng bước agent làm (chạy lệnh nào, đọc gì, sửa file nào), bước đang chạy và đã chạy bao lâu.
+- Thanh bên phải của việc: "Thay đổi" liệt kê file và xem khác biệt, "Phiên" cho biết ngữ cảnh đã dùng và hạn mức 5 giờ, 1 tuần.
+- Trang Trợ lý có danh sách việc ở bên trái, bấm là mở.
+- Xem file PowerPoint (.pptx) ngay trong Slack và trong phần code: chữ, bảng, ảnh, biểu đồ, ghi chú, tìm chữ. File xem được tới 50 MB.
+- File gửi trong Slack được trợ lý tự lấy về cho agent đọc, không hỏi xin lại người gửi.
+
+### Thay đổi
+- Agent chỉ chạy test của phần vừa sửa và phần liên quan, trừ khi bạn hoặc quy tắc của repo bảo chạy hết. Nhóm nào chưa chạy thì ghi rõ.
+- Một lượt làm được tới 3 tiếng (trước là 1 tiếng), để build và test dài không bị ngắt giữa chừng.
+
+### Sửa lỗi
+- App báo mất mạng dù mạng vẫn tốt: trợ lý bị treo khi một chat xin gợi ý trả lời hai lần cùng lúc. Đã sửa, và nếu có treo vì lý do khác thì trợ lý tự khởi động lại sau khoảng 2 phút.
+
+## 0.10.7
+
+### Mới
 - Trợ lý không còn tự sửa code. Mọi việc sửa, tra logic hay kiểm tra đều giao cho agent mở ngay trong repo đó, dùng đúng skill, hướng dẫn và công cụ riêng của repo. Trợ lý chỉ phân việc, hỏi bạn và báo kết quả.
 - Việc luôn mở đúng repo. Repo đang tắt thì hỏi bạn bật, không mở tạm ở repo khác. Agent thấy code nằm ở repo khác thì việc tự chuyển sang đó.
 - Repo chưa có trên máy: gửi link và nhờ, trợ lý lấy về rồi hỏi bạn có bật và giao việc ở đó không.

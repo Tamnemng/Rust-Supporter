@@ -216,7 +216,7 @@ pub fn made(dir: &Path) -> Vec<PathBuf> {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(kind) = e.file_type() else { continue };
             let name = e.file_name();
-            if kind.is_dir() && !(top && name == GIVEN) && name != ".claude" {
+            if kind.is_dir() && !(top && (name == GIVEN || name == crate::files::COPIES)) && name != ".claude" {
                 walk(&e.path(), false, out);
             } else if kind.is_file() {
                 out.push(e.path());

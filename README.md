@@ -40,7 +40,7 @@ Files, search, changes side by side, commits, branches, history and who wrote ea
 
 ### Files
 
-Excel, Word, PDF, 3D models, HTML, Markdown, pictures, audio and video open inside the app. A file somebody sent you is shown in a closed frame: its scripts do not run and it loads nothing from the internet.
+Excel, Word, PowerPoint, PDF, 3D models, HTML, Markdown, pictures, audio and video open inside the app. A file somebody sent you is shown in a closed frame: its scripts do not run and it loads nothing from the internet.
 
 <img src="docs/images/rsp-files.png" width="720" alt="A spreadsheet open in the viewer">
 

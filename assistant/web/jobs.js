@@ -66,13 +66,21 @@ function jobsView(x) {
     if (s.heard?.length) parts.push('đã trả lời: ' + s.heard.join(', '));
     return parts.join(' · ');
   }
-  /** The newest step of every job, read once from what the computer said. */
+  /** The tools of a step in the owner's words, as the page of a job says them. */
+  const VERBS = { Bash: 'Chạy lệnh', PowerShell: 'Chạy lệnh', Edit: 'Sửa', MultiEdit: 'Sửa', Write: 'Viết', NotebookEdit: 'Sửa', Read: 'Đọc', Grep: 'Tìm', Glob: 'Tìm file',
+    WebFetch: 'Mở trang', WebSearch: 'Tra web', Task: 'Nhờ trợ lý phụ', Agent: 'Nhờ trợ lý phụ', Skill: 'Dùng skill', TodoWrite: 'Việc cần làm' };
+  const stepWords = (s) => {
+    if (s.how !== 'tool') return String(s.text);
+    const [tool, ...rest] = String(s.text).split('\t');
+    return (VERBS[tool] || tool) + (rest.length ? ': ' + rest.join(' ') : '');
+  };
+  /** The newest step of every job, with when it came, read once from what the computer said. */
   function steps() {
     const out = new Map();
     for (const v of x.state().feed || []) {
       if (!(v.task > 0)) continue;
-      if (v.type === 'events' && v.items?.length) { const s = v.items.at(-1); out.set(v.task, String(s.how === 'tool' ? String(s.text).replace('\t', ': ') : s.text)); }
-      else if (v.type === 'text' && v.text) out.set(v.task, String(v.text));
+      if (v.type === 'events' && v.items?.length) out.set(v.task, { text: stepWords(v.items.at(-1)), at: v.at || 0 });
+      else if (v.type === 'text' && v.text) out.set(v.task, { text: String(v.text), at: v.at || 0 });
     }
     return out;
   }
@@ -159,10 +167,12 @@ function jobsView(x) {
     if (j.col !== 'run' && j.col !== 'queue' && times(j)) meta.push(times(j));
     const box = el('input', { type: 'checkbox', checked: on, tabIndex: -1, 'aria-label': 'Chọn việc #' + j.task, onclick: (e) => { e.stopPropagation(); choose(j.task, e.target.checked); } });
     const isCur = ui.focus.c === c && ui.focus.i === i;
+    // A job at work shows what it does now and since when, in one line; the others what they last said.
+    const now = live && j.col === 'run' ? el('span.jnow', null, el('span.jdot', { 'aria-hidden': 'true' }), el('span.jtx', null, flatLine(live.text)), live.at ? el('span.jago', null, ' · ' + dur(Date.now() - live.at)) : null) : null;
     return el('div.jcard' + (on ? '.on' : '') + (j.rank >= 3 ? '.hot' : ''), { role: 'option', tabIndex: isCur ? 0 : -1, 'aria-selected': String(on), 'data-c': String(c), 'data-i': String(i),
       onclick: () => { ui.focus = { c, i }; show(j.task); }, onfocus: () => { ui.focus = { c, i }; } },
     el('div.jtop', null, box, el('b', null, j.title || 'Đang xem tin…'), el('span.jid', null, '#' + j.task)),
-    el('div.jstep', null, live ? flatLine(live) : where || (j.from ? 'Từ ' + j.from : '')),
+    el('div.jstep', null, now || (live ? flatLine(live.text) : where || (j.from ? 'Từ ' + j.from : ''))),
     el('div.jmeta', null, [where && live ? where : '', ...meta].filter(Boolean).join(' · ')));
   }
 
@@ -359,5 +369,12 @@ function jobsView(x) {
   /** For the head of the list "Việc". */
   const button = () => x.on() ? el('button.btn', { type: 'button', onclick: open, title: 'Mọi việc trên một bảng' }, 'Bảng') : null;
 
-  return { button, line, open };
+  /** For the side bar of a job: where the time of its last run went, once the board has its numbers. */
+  function timesOf(id) {
+    if (Date.now() - known.at > 30000) load().then(() => {});
+    const j = byId().get(id);
+    return j ? times(j) : '';
+  }
+
+  return { button, line, open, timesOf };
 }

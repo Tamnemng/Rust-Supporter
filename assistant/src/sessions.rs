@@ -177,8 +177,9 @@ impl Sessions {
     /// `screen` is for the owner's own work and is left out of the other kinds of run.
     /// `never`: what this run may not do even where the owner's settings allow it.
     /// `permits` takes what needs the owner's yes. Without it all of that is refused.
+    /// `dirs`: folders it may read besides its own, such as the files of its task (files.rs).
     #[allow(clippy::too_many_arguments)]
-    pub async fn prompt(&self, key: &str, start: Start, cwd: &Path, text: &str, progress: Option<mpsc::UnboundedSender<Step>>, permits: Option<mpsc::UnboundedSender<Permit>>, reach: Reach, screen: Option<Screen>, never: &str) -> Result<(String, String)> {
+    pub async fn prompt(&self, key: &str, start: Start, cwd: &Path, text: &str, progress: Option<mpsc::UnboundedSender<Step>>, permits: Option<mpsc::UnboundedSender<Permit>>, reach: Reach, screen: Option<Screen>, never: &str, dirs: &[PathBuf]) -> Result<(String, String)> {
         if !cwd.is_dir() {
             bail!("không có thư mục {}", cwd.display());
         }
@@ -249,6 +250,9 @@ impl Sessions {
             }
         }
         let guarded = reach == Reach::Guarded;
+        for d in dirs {
+            c.arg("--add-dir").arg(d);
+        }
         let (flag, id) = match &start {
             Start::New(id) => ("--session-id", id),
             Start::Continue(id) | Start::Fork(id) => ("--resume", id),
@@ -364,10 +368,10 @@ impl Sessions {
             _ = stopped => Err(anyhow!("đã dừng")),
             () = async {
                 let from = std::time::Instant::now();
-                while from.elapsed() < Duration::from_secs(3600) + held.lock().unwrap().total() {
+                while from.elapsed() < Duration::from_secs(3 * 3600) + held.lock().unwrap().total() {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
-            } => Err(anyhow!("chạy quá 60 phút (không tính lúc chờ bạn cho phép) nên đã dừng")),
+            } => Err(anyhow!("chạy quá 3 tiếng (không tính lúc chờ bạn cho phép) nên đã dừng")),
         }
     }
 
@@ -468,19 +472,7 @@ pub fn steps(v: &Value, cwd: &Path) -> Vec<Step> {
         let name = b["name"].as_str().filter(|_| b["type"] == "tool_use")?;
         let input = &b["input"];
         if let Some(tool) = name.strip_prefix("mcp__deskdive__") {
-            let act = input["action"].as_object().and_then(|a| a.keys().next()).map_or("", String::as_str);
-            // What is typed stays on the computer.
-            let said = match (tool, act) {
-                ("desktop_observe", _) => "Nhìn màn hình",
-                (_, "click") => "Bấm chuột",
-                (_, "text") => "Gõ chữ",
-                (_, "key") => "Nhấn phím",
-                (_, "scroll") => "Cuộn",
-                (_, "drag") => "Kéo thả",
-                ("desktop_act", _) => "Thao tác",
-                _ => "Kiểm tra phiên điều khiển",
-            };
-            return Some(("tool", format!("Máy tính\t{said}")));
+            return Some(("tool", format!("Máy tính\t{}", screen_word(tool, input))));
         }
         let known = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"];
         let arg = known.iter().find_map(|k| input[*k].as_str()).or_else(|| input.as_object()?.values().find_map(Value::as_str)).unwrap_or("");
@@ -488,6 +480,21 @@ pub fn steps(v: &Value, cwd: &Path) -> Vec<Step> {
         // Hidden before it is cut, or half a secret could be left over that no longer looks like one.
         Some(("tool", format!("{name}\t{}", hide(&arg)).chars().take(200).collect()))
     }).collect()
+}
+
+/// What a step on the screen does, in a few words. What is typed stays on the computer.
+pub fn screen_word(tool: &str, input: &Value) -> &'static str {
+    let act = input["action"].as_object().and_then(|a| a.keys().next()).map_or("", String::as_str);
+    match (tool, act) {
+        ("desktop_observe", _) => "Nhìn màn hình",
+        (_, "click") => "Bấm chuột",
+        (_, "text") => "Gõ chữ",
+        (_, "key") => "Nhấn phím",
+        (_, "scroll") => "Cuộn",
+        (_, "drag") => "Kéo thả",
+        ("desktop_act", _) => "Thao tác",
+        _ => "Kiểm tra phiên điều khiển",
+    }
 }
 
 /// Puts dots where a password, key or token seems to be.

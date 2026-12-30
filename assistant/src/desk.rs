@@ -16,7 +16,7 @@ use std::{
 };
 
 /// Larger files are not opened in the editor.
-const BIG: u64 = 2 * 1024 * 1024;
+pub(crate) const BIG: u64 = 2 * 1024 * 1024;
 /// What git may print for one question.
 const MOST: usize = 4 * 1024 * 1024;
 const HITS: usize = 200;
@@ -220,7 +220,7 @@ fn sum(b: &[u8]) -> String {
 }
 
 /// Text, whether it began with a BOM, and whether its lines end in CRLF. None for what is not UTF-8 text.
-fn decode(b: &[u8]) -> Option<(String, bool, bool)> {
+pub(crate) fn decode(b: &[u8]) -> Option<(String, bool, bool)> {
     let (bom, body) = match b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         Some(r) => (true, r),
         None => (false, b),
@@ -235,12 +235,12 @@ fn decode(b: &[u8]) -> Option<(String, bool, bool)> {
 }
 
 
-struct Out {
-    ok: bool,
-    out: Vec<u8>,
-    err: String,
+pub(crate) struct Out {
+    pub ok: bool,
+    pub out: Vec<u8>,
+    pub err: String,
     /// There was more than MOST.
-    cut: bool,
+    pub cut: bool,
 }
 
 fn drain(mut from: impl Read + Send + 'static, most: usize) -> std::thread::JoinHandle<Vec<u8>> {
@@ -253,8 +253,9 @@ fn drain(mut from: impl Read + Send + 'static, most: usize) -> std::thread::Join
     })
 }
 
-/// Git without a shell, a window or a prompt, with its hooks as usual. Pushing waits longer.
-fn run(dir: &Path, args: &[&str], secs: u64) -> Result<Out> {
+/// Git without a shell, a window or a prompt, with its hooks as usual. Pushing waits longer. GIT_OPTIONAL_LOCKS=0, so
+/// a look never disturbs an agent that works in the same repo.
+pub(crate) fn run(dir: &Path, args: &[&str], secs: u64) -> Result<Out> {
     let mut c = Command::new("git");
     c.args(["--no-pager", "-c", "core.quotepath=false", "-c", "core.longpaths=true", "-c", "color.ui=false", "--literal-pathspecs"]).args(args).current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0")
@@ -281,7 +282,7 @@ fn run(dir: &Path, args: &[&str], secs: u64) -> Result<Out> {
 }
 
 /// Git's own words when it refused.
-fn words(o: &Out) -> String {
+pub(crate) fn words(o: &Out) -> String {
     let all = if o.err.is_empty() { String::from_utf8_lossy(&o.out).trim().to_string() } else { o.err.clone() };
     let n = all.chars().count();
     let tail: String = all.chars().skip(n.saturating_sub(800)).collect();
@@ -480,7 +481,7 @@ fn find(root: &Path, q: &str) -> Result<Value> {
 
 
 /// What git status says, for "File thay đổi".
-fn changes(root: &Path) -> Result<Value> {
+pub(crate) fn changes(root: &Path) -> Result<Value> {
     let out = git(root, &["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
     let (mut branch, mut ahead, mut behind) = (String::new(), 0i64, 0i64);
     let (mut staged, mut open) = (vec![], vec![]);
@@ -725,7 +726,7 @@ fn hash_of(h: &str) -> Result<&str> {
 }
 
 /// A branch, tag or commit as the full hash of a commit that is there.
-fn commit_of(root: &Path, name: &str) -> Result<String> {
+pub(crate) fn commit_of(root: &Path, name: &str) -> Result<String> {
     let n = name.trim();
     let odd = |c: char| c.is_whitespace() || c.is_control() || matches!(c, ':' | '~' | '^' | '?' | '*' | '[' | '\\');
     if n.is_empty() || n.len() > 200 || n.starts_with('-') || n.contains("..") || n.contains("@{") || n.chars().any(odd) {

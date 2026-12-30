@@ -33,14 +33,19 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// One run at a time per chat; the place is free again when this is dropped.
-struct Held(String);
+pub struct Held(String);
 impl Drop for Held {
     fn drop(&mut self) {
         lock(&*BUSY).remove(&self.0);
     }
 }
-fn hold(key: String) -> Option<Held> {
-    lock(&*BUSY).insert(key.clone()).then_some(Held(key))
+/// None while that place is taken. A Held is made only once it is ours, and after the lock is let go: made in vain it
+/// would be dropped at once, wait for the lock this thread still has, and stand there for good.
+pub fn hold(key: String) -> Option<Held> {
+    if !lock(&*BUSY).insert(key.clone()) {
+        return None;
+    }
+    Some(Held(key))
 }
 
 fn cached(key: &str) -> Option<Value> {

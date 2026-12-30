@@ -144,7 +144,7 @@ async fn real_session_waits_for_a_yes_and_obeys_a_no() {
         let all = crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap().into(), mode: "auto".into(), running: Default::default(), seen: Default::default(), fake: None };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::sessions::Permit>();
         let start = crate::sessions::Start::New(crate::sessions::new_id());
-        let run = all.prompt("k", start, tmp.path(), "Chạy đúng một lệnh Bash: touch xong.txt . Rồi nói một câu là được hay không.", None, Some(tx), crate::sessions::Reach::Full, None, "");
+        let run = all.prompt("k", start, tmp.path(), "Chạy đúng một lệnh Bash: touch xong.txt . Rồi nói một câu là được hay không.", None, Some(tx), crate::sessions::Reach::Full, None, "", &[]);
         let answer = async {
             let p = rx.recv().await.unwrap();
             println!("{}", p.text);

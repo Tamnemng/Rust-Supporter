@@ -1286,6 +1286,8 @@ async fn demo() {
     }
     let (base, world) = slack().await;
     assistant(&r, &repo, &lane, &world).await;
+    // The job of the Excel export at work, step by step, on its page.
+    crate::tests_trace::demo(&r, &repo);
     *r.app.slack.creds.lock().unwrap() = Some(Creds { token: "xoxc-DEMO".into(), cookie: "xoxd-DEMO".into(), url: format!("{base}/") });
     let app = r.app.clone();
     tokio::spawn(async move { app.slack_live().await });

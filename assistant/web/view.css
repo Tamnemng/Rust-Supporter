@@ -132,6 +132,42 @@ a{color:var(--link)}
 .textLayer .hit.cur{background:rgba(242,140,40,.75)}
 .textLayer .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:0;cursor:default;user-select:none}
 
+/* ---- PowerPoint: slides keep their own colours; only the frame around them follows the theme ---- */
+.ppx{flex:1;display:flex;min-height:0}
+.ppm{position:relative;background:var(--card);padding:16px 24px}
+.pps{width:max-content;margin:0 auto 14px}
+.ppz{position:relative;overflow:hidden;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.pps.hid .ppz{opacity:.55}
+/* width 0 and min-width 100%: notes and captions follow the slide's width instead of widening it */
+.pcap{width:0;min-width:100%;display:flex;align-items:center;gap:8px;padding:6px 2px;min-height:32px}
+.phid{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--soft);background:var(--bg)}
+.pnote{width:0;min-width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.pnote p{margin:0 0 4px}
+.ppn{display:none;flex:none;width:226px;overflow:hidden auto;border-right:1px solid var(--line);padding:10px 8px;background:var(--bg)}
+@media (min-width:900px){.ppn{display:block}}
+.pth{position:relative;display:flex;gap:6px;align-items:flex-start;width:100%;padding:4px;border-radius:6px;margin-bottom:6px;text-align:left}
+.pth>.dim{width:18px;flex:none;text-align:right}
+.pth:hover{background:var(--hover)}
+.pth[aria-current=true]{outline:2px solid var(--accent)}
+.pth .phid{position:absolute;right:8px;top:8px}
+.ppy{position:relative;overflow:hidden;background:#fff;flex:none;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
+.pp{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff;color:#000;color-scheme:light;font:18px/1.2 Calibri,"Segoe UI",Arial,sans-serif;text-align:left}
+.psh,.pgp,.pgf,.ptb{position:absolute}
+.psv{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.ppf{position:absolute;inset:0;overflow:hidden}
+.ppf img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
+.ptx{position:absolute;display:flex;flex-direction:column;overflow-wrap:break-word}
+.ptf{overflow-wrap:break-word}
+.ppa{margin:0}
+.pbu{display:inline-block;text-indent:0;padding-right:.25em;white-space:pre}
+.pbu::before{content:attr(data-b)}
+.ptab{table-layout:fixed;border-collapse:collapse}
+.ptab td{overflow:hidden;vertical-align:top}
+.pnp{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0;padding:6px;overflow:hidden;background:#e6e6e6;color:#555;border:1px dashed #aaa;font:13px/1.3 "Segoe UI",Arial,sans-serif;text-align:center}
+.pch{position:absolute;left:0;top:0;font-family:"Segoe UI",Arial,sans-serif}
+
+
+
 /* ---- 3D ---- */
 .mv3{flex:1;min-height:0;position:relative;touch-action:none}
 .mv3 canvas{display:block;width:100%;height:100%}

@@ -30,6 +30,13 @@ const NEWS: usize = 600;
 pub(crate) const KEEP: Duration = Duration::from_secs(300);
 /// The largest file that is passed on to a browser, or taken from one.
 pub const FILE: usize = 10_000_000;
+/// The largest file fetched for the work of a task (files.rs). Larger than FILE, since it stays on this computer.
+pub const LOAD: usize = 50_000_000;
+
+/// What Slack says of a file that is larger than `most` bytes.
+pub(crate) fn too_big(most: usize) -> String {
+    format!("file lớn hơn {} MB, bạn mở trong Slack nhé", most / 1_000_000)
+}
 
 /// Whoever has this is the owner to Slack. It is never written to the log, the database or the phone.
 #[derive(Clone, Serialize, Deserialize)]
@@ -718,8 +725,28 @@ impl Slack {
         }
     }
 
-    /// A picture or file that a message shows. Only Slack's own places are asked, since the address came with a message.
+    /// A picture or file that a message shows, for a browser: at most FILE bytes.
     pub(crate) async fn file(&self, url: &str) -> Result<(String, Vec<u8>)> {
+        self.file_of(url, FILE).await
+    }
+
+    /// A file of a message for the work of a task, which stays on this computer: at most LOAD bytes.
+    pub(crate) async fn fetch(&self, url: &str) -> Result<(String, Vec<u8>)> {
+        self.file_of(url, LOAD).await
+    }
+
+    /// Whether this address is a file of Slack's own that may be fetched with the sign-in: https on slack.com, or the
+    /// made-up Slack of the tests. Anything else came from somewhere else and is never asked for.
+    pub(crate) fn holds(&self, url: &str) -> bool {
+        let Ok(at) = reqwest::Url::parse(url) else { return false };
+        let host = at.host_str().unwrap_or("").trim_end_matches('.').to_lowercase();
+        let slack = at.scheme() == "https" && (host == "slack.com" || host.ends_with(".slack.com"));
+        slack || matches!(self.way(), Way::Direct(c) if url.starts_with(&c.url))
+    }
+
+    /// Only Slack's own places are asked, since the address came with a message. At most `most` bytes, never over LOAD.
+    async fn file_of(&self, url: &str, most: usize) -> Result<(String, Vec<u8>)> {
+        let most = most.min(LOAD);
         let c = match self.way() {
             Way::Direct(c) => Some(c),
             // Faces and emoji are public, and Slack does not let its page read them: fetched here, with no sign-in along.
@@ -730,7 +757,7 @@ impl Slack {
                 if at.scheme() != "https" || !["slack.com", "slack-edge.com"].iter().any(|d| host.ends_with(&format!(".{d}"))) {
                     bail!("file này không nằm trên Slack");
                 }
-                let (kind, all) = self.pipe.file(at.as_str()).await?;
+                let (kind, all) = self.pipe.file(at.as_str(), most).await?;
                 if kind.starts_with("text/html") {
                     bail!("Slack không đưa file này");
                 }
@@ -742,7 +769,8 @@ impl Slack {
         if !slack_host(&at) && !own {
             bail!("file này không nằm trên Slack");
         }
-        let mut r = self.http.get(at.clone());
+        // A large file takes longer than the minute an API call may.
+        let mut r = self.http.get(at.clone()).timeout(crate::line::FETCH);
         if let Some(c) = c.filter(|_| own || at.host_str().is_some_and(|h| h.ends_with(".slack.com"))) {
             r = r.bearer_auth(&c.token).header("cookie", format!("d={}", c.cookie));
         }
@@ -755,8 +783,8 @@ impl Slack {
         let mut all = vec![];
         while let Some(b) = r.chunk().await.map_err(|_| anyhow!("file tải dở dang"))? {
             all.extend_from_slice(&b);
-            if all.len() > FILE {
-                bail!("file lớn hơn 10 MB, bạn mở trong Slack nhé");
+            if all.len() > most {
+                bail!(too_big(most));
             }
         }
         Ok((kind, all))
@@ -1966,7 +1994,7 @@ impl App {
                 json!({"ok":true})
             }
             "mark" => { s.call("conversations.mark", &[("channel", chat), ("ts", ts)]).await?; json!({"ok":true}) }
-            "file" => { let (kind, data) = s.file(text(v, "url")).await?; json!({"type":kind,"data":STANDARD.encode(data)}) }
+            "file" => { let (kind, data) = s.fetch(text(v, "url")).await?; json!({"type":kind,"data":STANDARD.encode(data)}) }
             "faces" => {
                 let want: Vec<(String, String)> = { let x = s.state(); v["users"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).take(40).filter_map(|u| Some((u.to_string(), x.people.get(u)?.face.clone()))).filter(|x| !x.1.is_empty()).collect() };
                 let all = futures::stream::iter(want).map(|(u, url)| async move {

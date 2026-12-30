@@ -144,6 +144,13 @@ async fn files_come_and_go_in_pieces() {
     // Only Slack's own places, and nothing for them is asked.
     assert!(s.file("https://evil.example/a.png").await.is_err() && s.file("http://files.slack.com/a").await.is_err());
     assert!(p.next(Duration::from_millis(200)).await.is_none());
+    // A file for the work of a task may be larger, and its order says so.
+    let got = { let s = s.clone(); tokio::spawn(async move { s.fetch("https://files.slack.com/files-pri/T1-F2/b.docx").await }) };
+    let o = p.order().await;
+    assert_eq!((o["do"].as_str(), o["most"].as_u64()), (Some("file"), Some(crate::slack::LOAD as u64)));
+    p.say(json!({"t":"re","id":o["id"],"part":0,"data":STANDARD.encode(b"PK")})).await;
+    p.say(json!({"t":"re","id":o["id"],"ok":true,"status":200,"type":"application/x","parts":1})).await;
+    assert_eq!(got.await.unwrap().unwrap().1, b"PK");
     // Uploads: pieces first, then the order to send them.
     let put = { let s = s.clone(); let d = data.clone(); tokio::spawn(async move { s.pipe.put("https://files.slack.com/upload/v1/X", &d).await }) };
     let mut back = vec![];

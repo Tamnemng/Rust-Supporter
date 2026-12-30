@@ -21,7 +21,7 @@ const TEXT: usize = 20_000;
 /// Of each kind of the owner's own ways in one prompt.
 const LORE: usize = 12_000;
 /// Of a diff for the page.
-const DIFF: usize = 400_000;
+pub const DIFF: usize = 400_000;
 /// Shared work listed in a prompt.
 const SHARED_MAX: usize = 6;
 
@@ -1002,7 +1002,7 @@ impl App {
         let range = format!("{base}...{}", t.branch);
         let diff = |more: &[&str]| {
             let mut c = Command::new("git");
-            c.args(["-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv"]).args(more).arg(&range).arg("--");
+            c.args(["-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"]).args(more).arg(&range).arg("--");
             sh(c, &dir, Duration::from_secs(15))
         };
         let (ok, stat) = diff(&["--numstat"]).await?;
@@ -1014,8 +1014,7 @@ impl App {
             bail!("git diff: {}", crate::learn::cut(&all, 300));
         }
         // Each file of the patch starts like this, in the same order as the numbers.
-        let starts: Vec<usize> = all.match_indices("diff --git ").map(|x| x.0).filter(|i| *i == 0 || all.as_bytes()[i - 1] == b'\n').collect();
-        let chunks: Vec<&str> = starts.iter().enumerate().map(|(k, s)| &all[*s..starts.get(k + 1).copied().unwrap_or(all.len())]).collect();
+        let chunks = split_patch(&all);
         let (mut files, mut size, mut cut) = (vec![], 0, false);
         for (i, l) in stat.lines().filter(|l| l.split('\t').count() >= 3).enumerate() {
             let mut p = l.splitn(3, '\t');
@@ -1031,6 +1030,12 @@ impl App {
         }
         Ok(json!({"repo":t.repo,"branch":t.branch,"base":base,"files":files,"cut":cut}))
     }
+}
+
+/// A patch of git diff, file by file, in the order git wrote them (the same as --numstat).
+pub fn split_patch(all: &str) -> Vec<&str> {
+    let starts: Vec<usize> = all.match_indices("diff --git ").map(|x| x.0).filter(|i| *i == 0 || all.as_bytes()[i - 1] == b'\n').collect();
+    starts.iter().enumerate().map(|(k, s)| &all[*s..starts.get(k + 1).copied().unwrap_or(all.len())]).collect()
 }
 
 /// A folder the owner adds by hand. It is on at once.

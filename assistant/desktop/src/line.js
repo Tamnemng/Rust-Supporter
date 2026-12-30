@@ -34,10 +34,19 @@
   const fromB64 = window.atob.bind(window);
 
   const FRAME = 4 * 1024 * 1024; // larger frames are not passed on
-  const FILE = 10000000; // as slack.rs allows
+  const FILE = 10000000; // uploads, as slack.rs allows
+  const LOAD = 50000000; // files fetched for the assistant's own work, as slack.rs allows
   const PART = 256 * 1024;
   const KEEP = 120000; // pieces of an upload wait this long
   const LOOK = 2000; // how often who is signed in is looked at, never under 2 s
+  // A message to itself lets other answers out between the pieces of a large file. Timers of a hidden page are slowed
+  // down, messages are not.
+  const Channel = window.MessageChannel;
+  const pause = () => (Channel ? new Promise((done) => {
+    const c = new Channel();
+    c.port1.onmessage = () => { c.port1.close(); done(); };
+    c.port2.postMessage(0);
+  }) : Promise.resolve());
 
   // Only one page of the app is the line: the one that holds the lock.
   let on = false;
@@ -181,7 +190,7 @@
     let u;
     try { u = new URL(String(o.url)); } catch (e) { return fail('bad_url'); }
     if (!fileHost(u)) return fail('bad_url');
-    const most = Math.min(Number(o.most) || FILE, FILE);
+    const most = Math.min(Number(o.most) || FILE, LOAD);
     let r;
     try { r = await get(u.href, { credentials: 'include' }); } catch (e) { return fail('net', true, { name: u.hostname, message: e.message }); }
     let end;
@@ -196,6 +205,7 @@
     for (let i = 0; i < all.length; i += PART) {
       send({ t: 're', id, part: n, data: b64(all.subarray(i, i + PART)) });
       n += 1;
+      if (n % 4 === 0) await pause();
     }
     return { ok: true, status: r.status, type: String(r.headers.get('content-type') || '').slice(0, 200), parts: n, size: all.length };
   };

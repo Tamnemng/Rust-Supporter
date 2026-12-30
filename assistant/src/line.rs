@@ -6,7 +6,7 @@
 //! the server: one client at a time, only on this computer and only for the same Windows user.
 //! From RSP: `{"t":"hello","key"}` first, then `{"t":"who","signed_in","team","user"}`, `{"t":"sock","open"}`,
 //! `{"t":"frame","text"}` and answers `{"t":"re","id",...}`. To RSP: the hello again, then orders `{"id","do",...}`.
-use crate::{log::note, slack::{FILE, Unreached}};
+use crate::{log::note, slack::{FILE, LOAD, Unreached, too_big}};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::{
@@ -33,6 +33,8 @@ const UNCLEAR: &str = "RSP không trả lời kịp, chưa rõ Slack đã nhận
 pub const MOST: usize = 8 * 1024 * 1024;
 /// How long one order may take.
 pub const LIMIT: Duration = Duration::from_secs(30);
+/// How long fetching one file may take: 50 MB through the page and back here in pieces.
+pub const FETCH: Duration = Duration::from_secs(180);
 /// Files go in pieces of this many bytes, as base64.
 pub const PART: usize = 256 * 1024;
 
@@ -183,6 +185,8 @@ struct Wait {
     done: oneshot::Sender<Value>,
     parts: Vec<String>,
     size: usize,
+    /// The largest file the order asked for, 0 for an order that gets no pieces.
+    most: usize,
 }
 
 #[derive(Default)]
@@ -415,8 +419,8 @@ impl Line {
                     let Some(d) = v["data"].as_str() else { return };
                     let Some(w) = i.waits.get_mut(&id) else { return };
                     w.size += d.len();
-                    // Base64 of the largest file, with the padding of every piece.
-                    if w.size <= FILE.div_ceil(3) * 4 + 4 * (FILE / PART + 2) {
+                    // Base64 of the largest file this order asked for, with the padding of every piece.
+                    if w.size <= w.most.div_ceil(3) * 4 + 4 * (w.most / PART + 2) {
                         w.parts.push(d.to_string());
                     } else if let Some(w) = i.waits.remove(&id) {
                         let _ = w.done.send(json!({"ok":false,"sent":true,"error":"too_big"}));
@@ -446,7 +450,8 @@ impl Line {
         let more: String = v["why"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(160).collect();
         note(format!("trang Slack: {why} {more}"));
         match (v["sent"] == false, why) {
-            (_, "too_big") => anyhow!("file lớn hơn 10 MB, bạn mở trong Slack nhé"),
+            // Uploads; a fetch says its own limit (`file`).
+            (_, "too_big") => anyhow!("file lớn hơn {} MB", FILE / 1_000_000),
             (true, "signed_out") => self.away(),
             (true, _) => anyhow!("RSP không làm được việc này ({why})"),
             // It may have reached Slack.
@@ -455,7 +460,13 @@ impl Line {
     }
 
     /// One order to the page, with its answer. Never sent twice: an order whose answer is lost fails as unclear.
-    pub async fn order(&self, mut v: Value) -> Result<Value> {
+    pub async fn order(&self, v: Value) -> Result<Value> {
+        self.order_in(v, LIMIT).await
+    }
+
+    /// The same with its own time to answer, for what takes longer than an API call.
+    async fn order_in(&self, mut v: Value, wait: Duration) -> Result<Value> {
+        let most = v["most"].as_u64().map_or(0, |m| usize::try_from(m).unwrap_or(LOAD).min(LOAD));
         let (done, got) = oneshot::channel();
         let (id, out) = {
             let mut i = self.inner();
@@ -465,7 +476,7 @@ impl Line {
             };
             i.next += 1;
             let id = i.next;
-            i.waits.insert(id, Wait { done, parts: vec![], size: 0 });
+            i.waits.insert(id, Wait { done, parts: vec![], size: 0, most });
             (id, out)
         };
         v["id"] = json!(id);
@@ -478,7 +489,7 @@ impl Line {
             self.inner().waits.remove(&id);
             return Err(self.away());
         }
-        match tokio::time::timeout(LIMIT, got).await {
+        match tokio::time::timeout(wait, got).await {
             Ok(Ok(v)) => Ok(v),
             Ok(Err(_)) => bail!(UNCLEAR),
             Err(_) => {
@@ -505,10 +516,15 @@ impl Line {
         Ok(Answer { status, retry_after: v["retry_after"].as_u64(), body: v["body"].as_str().unwrap_or("").to_string() })
     }
 
-    /// A file on Slack, fetched by the page: its type and bytes.
-    pub async fn file(&self, url: &str) -> Result<(String, Vec<u8>)> {
+    /// A file on Slack, fetched by the page: its type and bytes, at most `most` and never over LOAD. It comes in pieces,
+    /// one line each, so that answers to other orders pass in between.
+    pub async fn file(&self, url: &str, most: usize) -> Result<(String, Vec<u8>)> {
         use base64::{Engine, engine::general_purpose::STANDARD};
-        let v = self.order(json!({"do":"file","url":url,"most":FILE})).await?;
+        let most = most.min(LOAD);
+        let v = self.order_in(json!({"do":"file","url":url,"most":most}), FETCH).await?;
+        if v["ok"] != true && v["error"] == "too_big" {
+            bail!(too_big(most));
+        }
         if v["ok"] != true {
             return Err(self.failed(&v));
         }
@@ -522,8 +538,8 @@ impl Line {
         let mut all = vec![];
         for p in pieces {
             all.extend(STANDARD.decode(p.as_str().unwrap_or("")).map_err(|_| anyhow!("file hỏng"))?);
-            if all.len() > FILE {
-                bail!("file lớn hơn 10 MB, bạn mở trong Slack nhé");
+            if all.len() > most {
+                bail!(too_big(most));
             }
         }
         Ok((v["type"].as_str().unwrap_or("").chars().take(200).collect(), all))

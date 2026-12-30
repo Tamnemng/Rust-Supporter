@@ -60,7 +60,7 @@ async fn a_repo_without_a_kit_is_changed_the_plain_way() {
     r.toast("Lan Vu", "hàm add bị sai MẪU-KHÔNG-BỘ").await;
     r.tap("a", "approve", r.task().rev).await;
     let p = told_sessions("MẪU-KHÔNG-BỘ").pop().unwrap();
-    for words in ["git worktree add", "chạy test của repo", "KHÔNG push khi chủ chưa đồng ý", "liệt kê ngắn các file đã đổi", "findstr", "Chỉ sửa code trong repo này", "<repo_khac>", "<nhanh>"] {
+    for words in ["git worktree add", "chạy test của phần vừa sửa", "KHÔNG push khi chủ chưa đồng ý", "liệt kê ngắn các file đã đổi", "findstr", "Chỉ sửa code trong repo này", "<repo_khac>", "<nhanh>"] {
         assert!(p.contains(words), "{words}: {p}");
     }
     // With a kit of its own the repo's way goes first, and the rule about other folders stays.

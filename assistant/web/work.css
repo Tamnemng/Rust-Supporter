@@ -1,0 +1,157 @@
+/* work.js: the page of a job and of the assistant, as Claude Code shows its work. Only the page's own colours. */
+
+/* ---- the talk: a thin line at the left with a dot per step ---- */
+.wk-hold{min-width:0}
+.wk-stream{position:relative;display:grid;gap:10px;min-width:0}
+.wk-stream>*{min-width:0}
+.wk-it{position:relative;padding-left:22px;min-width:0;font-size:14px}
+.wk-it::before{content:"";position:absolute;left:4px;top:.55em;width:8px;height:8px;border-radius:50%;background:var(--soft);opacity:.7}
+.wk-it::after{content:"";position:absolute;left:7.5px;top:calc(.55em + 12px);bottom:-12px;width:1px;background:var(--line)}
+.wk-stream>.wk-it:last-child::after,.wk-it:has(+:not(.wk-it))::after{display:none}
+.wk-it[data-state=run]::before,.wk-reads[data-state=run]::before{background:var(--accent);opacity:1;animation:wk-pulse 1.2s ease-in-out infinite}
+.wk-it[data-state=back]::before{background:var(--accent);opacity:1}
+.wk-it[data-state=bad]::before,.wk-reads[data-state=bad]::before{background:var(--alert);opacity:1}
+.wk-say::before{background:var(--ink);opacity:.55}
+@keyframes wk-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
+@media (prefers-reduced-motion:reduce){.wk-it::before,.wk-reads::before{animation:none!important}}
+.wk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wk-dim{color:var(--soft);font-size:13px}
+.wk-say{font-size:15px}.wk-say .txt{overflow-wrap:anywhere}
+.wk-ln{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
+.wk-v{font-weight:700}
+.wk-w{color:var(--soft);min-width:0;overflow-wrap:anywhere}
+.wk-t{margin-left:auto;color:var(--soft);font:12px var(--mono);white-space:nowrap}
+.wk-read .wk-v,.wk-read .wk-w{color:var(--soft);font-weight:400}
+.wk-read .wk-v{font-weight:600}
+.wk-n{font:600 12.5px var(--mono);white-space:nowrap}
+.wk-cmd{display:block;margin-top:4px;font:12.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:4px 8px;max-height:6em;overflow:hidden}
+.wk-it details>summary{color:var(--soft);font-size:13px;padding:2px 0}
+.wk-it details>summary:hover{color:var(--ink)}
+.wk-io{display:grid;grid-template-columns:auto minmax(0,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:4px}
+.wk-io pre{margin:0;border:0;border-radius:0;max-height:320px;font-size:12.5px;background:var(--code)}
+.wk-io>:nth-child(n+3){border-top:1px solid var(--line)}
+.wk-lab{font:700 11px var(--mono);color:var(--soft);padding:10px 8px;background:var(--card);border-right:1px solid var(--line)}
+.wk-run[data-state=bad] .wk-io{border-color:color-mix(in srgb,var(--alert) 50%,var(--line))}
+.wk-file{font:600 13px var(--mono);color:var(--accent);overflow-wrap:anywhere;text-align:left}
+.wk-file:hover{text-decoration:underline}
+.wk-mini{margin-top:4px;border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:420px;font:12.5px/1.55 var(--mono);background:var(--bg)}
+.wk-dl{display:flex;white-space:pre;min-width:max-content}
+.wk-dl.add{background:var(--add)}.wk-dl.del{background:var(--del)}
+.wk-dl.gap{color:var(--soft);padding:0 10px;background:var(--code)}
+.wk-dn{width:3.5em;flex:none;text-align:right;padding-right:6px;color:var(--soft);user-select:none}
+.wk-ds{width:1.2em;flex:none;text-align:center;font-weight:700;user-select:none}
+.wk-dl.add .wk-ds{color:var(--good)}.wk-dl.del .wk-ds{color:var(--alert)}
+.wk-dt{padding-right:10px}
+.wk-edit>.link{padding:2px 0;font-size:13px}
+.wk-todos{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:2px}
+.wk-todos li{display:flex;gap:8px;align-items:baseline}
+.wk-tick{width:16px;height:16px;flex:none;border:1px solid var(--line);border-radius:4px;display:inline-grid;place-content:center;font-size:11px;line-height:1;color:var(--on)}
+.wk-todos li[data-s=completed] .wk-tick{background:var(--good);border-color:var(--good)}
+.wk-todos li[data-s=completed]>span:nth-child(2){color:var(--soft);text-decoration:line-through}
+.wk-todos li[data-s=in_progress] .wk-tick{border-color:var(--accent);color:var(--accent)}
+.wk-todos li[data-s=in_progress]>span:nth-child(2){font-weight:600}
+.wk-list{display:grid;gap:2px;padding:4px 0 0 4px}
+.wk-list>[data-state=bad] .wk-v{color:var(--alert)}
+.wk-ask{display:grid}
+.wk-given summary b{color:var(--ink);font-weight:700}
+.wk-given summary .wk-w{margin-left:8px}
+.wk-plan{background:var(--card);border-radius:8px;padding:10px 12px;margin-top:4px}
+.wk-older{display:flex;justify-content:center}
+.wk-older .btn{min-height:32px;padding:4px 14px}
+
+/* ---- the box, with the line of what runs above it ---- */
+.wk-composer{padding-top:6px}
+.wk-status{max-width:780px;margin:0 auto 6px;display:grid;gap:4px}
+.main .wk-composer .wk-status{max-width:none}
+.wk-sl{display:flex;align-items:center;gap:10px;font-size:13.5px;min-width:0;padding:2px 4px}
+.wk-sw{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-sl .btn{min-height:28px;padding:2px 12px;font-size:13px}
+.wk-sl.wait .wk-sw{color:var(--accent);font-weight:700}
+.wk-sl .wk-t{margin-left:0}
+.wk-box{flex-wrap:wrap;border-radius:14px;padding:6px 8px 4px;background:var(--field,var(--bg))}
+.wk-box textarea{flex:1 1 100%;max-height:40vh;min-height:24px}
+.wk-foot{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-height:32px;font-size:12.5px;color:var(--soft);min-width:0}
+.wk-chip{display:inline-flex;gap:2px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50%}
+.wk-ring{display:inline-flex;gap:4px;align-items:center;font-family:var(--mono)}
+.wk-ring circle{fill:none;stroke-width:3}
+.wk-ring circle.bg{stroke:var(--line)}
+.wk-ring circle.fg{stroke:var(--accent)}
+.wk-ring.full circle.fg{stroke:var(--alert)}
+.wk-model{white-space:nowrap}
+.wk-send{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-content:center;background:var(--accent);color:var(--on);font-weight:700;font-size:16px;text-align:center}
+.wk-send:disabled{background:var(--line);color:var(--soft);opacity:1}
+.wk-send.stop{background:var(--ink);color:var(--bg);font-size:12px}
+.wk-send:hover:not(:disabled){filter:brightness(1.08)}
+
+/* ---- the side bar on the right ---- */
+.side[data-of^="work:"]{position:relative}
+.side[data-of^="work:"] .head h1{font-size:16px}
+.side[data-of^="work:"] .head p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.wk-sb{padding:0;overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.wk-grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:4;touch-action:none}
+.wk-grip:hover,.wk-grip.on,.wk-grip:focus-visible{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+.wk-tabs{display:flex;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line);flex:none}
+.wk-tab{padding:7px 12px;border-radius:8px 8px 0 0;font-size:13.5px;font-weight:600;color:var(--soft);border-bottom:2px solid transparent;margin-bottom:-1px}
+.wk-tab:hover{color:var(--ink);background:var(--card)}
+.wk-tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.wk-panels{flex:1;min-height:0;display:flex}
+.wk-panel{flex:1;min-width:0;overflow:auto;padding:12px 14px 20px}
+.wk-pad{padding:6px 0}
+.wk-chg{display:grid;gap:14px;min-width:0}
+.wk-repo{display:grid;gap:6px;min-width:0}
+.wk-rh{font-size:13.5px;font-weight:400;overflow-wrap:anywhere}
+.wk-repo details>summary{color:var(--soft);font-size:13px;padding:3px 0}
+.wk-commits{list-style:none;margin:2px 0 4px;padding:0;display:grid;gap:3px;font-size:13px}
+.wk-commits code{font-family:var(--mono);color:var(--soft)}
+.wk-files{display:grid;border:1px solid var(--line);border-radius:8px;padding:3px}
+.wk-fr{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:6px;min-width:0}
+.wk-fr:hover{background:var(--code)}
+.wk-fr[aria-pressed=true]{background:var(--card);box-shadow:inset 2px 0 var(--accent)}
+.wk-st{font:700 11.5px var(--mono);width:14px;text-align:center;flex:none}
+.wk-st.sM{color:var(--accent)}.wk-st.sA{color:var(--good)}.wk-st.sD{color:var(--alert)}
+.wk-fp{flex:1;min-width:0;font:13px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-dirty{color:var(--accent);font-size:10px}
+.wk-dv{border:1px solid var(--line);border-radius:8px;overflow:hidden;scroll-margin-top:8px;min-width:0}
+.wk-dh{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wk-dh .wk-fp{font-weight:600}
+.wk-dh .btn{min-height:30px;padding:3px 10px;font-size:12.5px}
+.wk-dh .ib{width:28px;height:28px;border-radius:6px;display:inline-grid;place-content:center}
+.wk-dh .ib:hover{background:var(--code)}
+.wk-dv .diff{max-height:none}
+.wk-dv tr.wk-now td{outline:1px solid var(--accent);outline-offset:-1px}
+.wk-two{table-layout:fixed;width:100%}
+.wk-two td.tx{white-space:pre-wrap;overflow-wrap:anywhere;width:50%}
+.wk-two td.add{background:var(--add)}.wk-two td.del{background:var(--del)}.wk-two td.none{background:var(--code)}
+.wk-ses{display:grid;gap:18px}
+.wk-ses h3{font:700 12px var(--mono);color:var(--soft);margin-bottom:6px}
+.wk-ses section>p{font-size:13.5px;margin-top:4px}
+.wk-lim{display:grid;gap:4px;margin-bottom:8px}
+.wk-lim .row{gap:8px;font-size:13.5px}
+.wk-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0;font-size:13.5px}
+.wk-facts dt{color:var(--soft)}.wk-facts dd{margin:0;overflow-wrap:anywhere}
+.wk-runs{display:grid;gap:6px}
+button.wk-run{display:grid;gap:1px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+button.wk-run:hover{background:var(--code)}
+button.wk-run>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- where the side bar stands: beside the talk from 1000 px, with the list of jobs from 1300 px ---- */
+@media (min-width:1000px){
+ #app>.shell.three:not(.sl):has(>.side[data-of^="work:"]){grid-template-columns:70px 0 minmax(0,1fr) min(var(--wk-side,380px),calc(100vw - 480px))}
+ #app>.shell.three:not(.sl):has(>.side[data-of^="work:"])>.side{border-left:1px solid var(--line)}
+ /* The talk with the assistant keeps the list of jobs on the left, as the page "Việc" does. */
+ #app>.shell.solo{grid-template-columns:70px var(--bar,336px) minmax(0,1fr) auto}
+ #app>.shell.solo>.list{display:block}
+ #app>.shell.solo>.main{border-top-left-radius:0}
+}
+@media (min-width:1300px){
+ #app>.shell.three:not(.sl):has(>.side[data-of^="work:"]){grid-template-columns:70px min(var(--bar,336px),300px) minmax(0,1fr) min(var(--wk-side,380px),calc(100vw - 740px))}
+ #app>.shell.three:not(.sl):has(>.side[data-of^="work:"])>.list{display:block}
+}
+@media (max-width:999px){.wk-grip{display:none}.side[data-of^="work:"] .wk-panel{padding:12px}}
+
+/* ---- the board: what a job at work does now ---- */
+.jnow{display:flex;align-items:center;gap:6px;min-width:0}
+.jtx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jdot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;animation:wk-pulse 1.2s ease-in-out infinite}
+.jago{color:var(--soft);white-space:nowrap;flex:none}
+@media (prefers-reduced-motion:reduce){.jdot{animation:none}}

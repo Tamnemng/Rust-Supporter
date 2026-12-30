@@ -125,9 +125,9 @@ slackView.talk = (z) => {
   }
 
   // ---- other files: shown in web/view.html, a sandboxed page that reaches nothing and gets only the bytes ----
-  const DOC = /\.(xlsx|xlsm|xlsb|xls|ods|csv|tsv|docx|docm|dotx|doc|rtf|pdf|glb|gltf|obj|stl|fbx|ply|html?|xhtml|md|markdown|txt|log|jsonl?|xml|ya?ml|toml|ini|cfg|conf|js|mjs|ts|tsx|jsx|css|scss|rs|py|go|java|kt|c|h|cpp|hpp|cs|rb|php|sh|ps1|bat|sql|swift|lua|diff|patch|srt|vtt|zip|mp3|wav|ogg|oga|m4a|aac|flac|opus|mp4|webm|mov|m4v|ogv|svg|png|jpe?g|gif|webp|bmp|avif)$/i;
+  const DOC = /\.(xlsx|xlsm|xlsb|xls|ods|csv|tsv|docx|docm|dotx|doc|rtf|pptx|pptm|ppsx|potx|ppsm|potm|ppt|pdf|glb|gltf|obj|stl|fbx|ply|html?|xhtml|md|markdown|txt|log|jsonl?|xml|ya?ml|toml|ini|cfg|conf|js|mjs|ts|tsx|jsx|css|scss|rs|py|go|java|kt|c|h|cpp|hpp|cs|rb|php|sh|ps1|bat|sql|swift|lua|diff|patch|srt|vtt|zip|mp3|wav|ogg|oga|m4a|aac|flac|opus|mp4|webm|mov|m4v|ogv|svg|png|jpe?g|gif|webp|bmp|avif)$/i;
   const canDoc = (f) => !!f?.url && !isPic(f) && DOC.test(f.name || '');
-  const MOST = 10e6;
+  const MOST = 50e6;
   const bytesOf = (b64) => { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
   // The app on the computer may open a file itself; a shell that says it cannot is not asked.
   // A file from somebody else is started by an app of this computer only when the shell offers it; it does not today.
@@ -199,14 +199,14 @@ slackView.talk = (z) => {
       if (openBtn) openBtn.disabled = true;
       clearTimeout(timer);
       frame?.remove(); frame = null;
-      if (o.f.size > MOST) return gone('File lớn hơn 10 MB nên không xem ở đây. Bạn tải về để mở trên máy.');
+      if (o.f.size > MOST) return gone('File lớn hơn 50 MB nên không xem ở đây. Bạn tải về để mở trên máy.');
       const wait = el('p.dim', { role: 'status' }, 'Đang tải ' + o.f.name + '…');
       wait.style.padding = '24px';
       place.replaceChildren(wait);
       let r;
       try { r = await z.ask({ what: 'file', url: o.f.url }, 120000); } catch (e) { if (mine === seq) gone(e.message || 'Không tải được file.'); return; }
       if (mine !== seq || !d.open) return;
-      if (!r?.data || r.data.length > MOST * 4 / 3 + 4) return gone(r?.data ? 'File lớn hơn 10 MB nên không xem ở đây. Bạn tải về để mở trên máy.' : 'Không tải được file.');
+      if (!r?.data || r.data.length > MOST * 4 / 3 + 4) return gone(r?.data ? 'File lớn hơn 50 MB nên không xem ở đây. Bạn tải về để mở trên máy.' : 'Không tải được file.');
       got = { name: o.f.name, data: r.data };
       if (openBtn) openBtn.disabled = false;
       frame = el('iframe', { src: 'view', title: 'Nội dung ' + o.f.name, sandbox: 'allow-scripts', referrerPolicy: 'no-referrer' });

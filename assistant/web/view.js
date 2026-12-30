@@ -4,7 +4,8 @@
  * A link in a file is only passed up ({rsp:'link'}): the owner decides. Keys it does not use go up too ({rsp:'key'}). */
 (() => {
   const app = document.getElementById('app');
-  const LIMIT = { bytes: 10.5e6, unpacked: 150e6, entries: 20000, ratio: 200, rows: 500000, cells: 3e6, time: 30000, pages: 2000, tris: 8e6, lines: 1e6, pixels: 120e6 };
+  // unpacked: a 50 MB slide deck full of pictures unpacks to a little more than itself; 300 MB still stops a zip bomb.
+  const LIMIT = { bytes: 50.5e6, unpacked: 300e6, entries: 20000, ratio: 200, rows: 500000, cells: 3e6, time: 30000, pages: 2000, tris: 8e6, lines: 1e6, pixels: 120e6 };
   const up = (m, move) => parent.postMessage(m, '*', move || []);
   const el = (tag, props, ...kids) => {
     const [name, ...cls] = tag.split('.');
@@ -194,7 +195,7 @@
 
   // ---- what a file is: by its name, and by its first bytes when the name says nothing ----
   const KINDS = {
-    sheet: 'xlsx xlsm xlsb xls ods csv tsv', word: 'docx docm dotx', doc: 'doc dot rtf', model: 'glb gltf obj stl fbx ply',
+    sheet: 'xlsx xlsm xlsb xls ods csv tsv', word: 'docx docm dotx', slides: 'pptx pptm ppsx potx ppsm potm', doc: 'doc dot rtf ppt pps pot', model: 'glb gltf obj stl fbx ply',
     html: 'html htm xhtml', pdf: 'pdf', pic: 'png jpg jpeg gif webp bmp svg avif ico', md: 'md markdown',
     audio: 'mp3 wav ogg oga m4a aac flac opus', video: 'mp4 webm mov m4v ogv', zip: 'zip jar apk',
     text: 'txt log json jsonl xml yml yaml toml ini cfg conf env js mjs cjs ts tsx jsx css scss less rs py go java kt c h cpp hpp cc cs rb php sh bash ps1 bat cmd sql swift lua r pl diff patch gradle properties vue svelte dart scala ex exs erl hs ml fs clj gitignore dockerfile makefile tex srt vtt',
@@ -204,7 +205,8 @@
   function kindOf(name, b) {
     const e = ext(name);
     if (starts(b, 0x25, 0x50, 0x44, 0x46)) return 'pdf';
-    if (BY_EXT[e] === 'doc' && starts(b, 0x50, 0x4b)) return 'word';
+    // An old name on a new (zip) file: shown as what it really is.
+    if (BY_EXT[e] === 'doc' && starts(b, 0x50, 0x4b)) return e.startsWith('p') ? 'slides' : 'word';
     if (BY_EXT[e]) return BY_EXT[e];
     if (starts(b, 0x89, 0x50, 0x4e, 0x47) || starts(b, 0xff, 0xd8, 0xff) || starts(b, 0x47, 0x49, 0x46, 0x38)) return 'pic';
     if (starts(b, 0x50, 0x4b, 3, 4) || starts(b, 0x50, 0x4b, 5, 6)) return 'zip';
@@ -1216,13 +1218,20 @@
     view.focus();
   }
 
-  // ---- the old Word format: said plainly ----
+  // ---- PowerPoint: drawn by slides.js, loaded the first time; it gets what it needs from here ----
+  async function openSlides(b) {
+    await load('view.slides.js');
+    await window.Slides.open({ el, put, bar, btn, tool, num, mb, zoomer, domSeek, setSeek: (s) => { seek = s; }, finder, Shown, later, safeZip, inflateCheck, blobUrl }, b);
+  }
+
+  // ---- the old Word and PowerPoint formats: said plainly ----
   function openDoc(b, name) {
+    if (['ppt', 'pps', 'pot'].includes(ext(name))) throw new Shown('Chưa xem được file PowerPoint đời cũ (.ppt) ở đây. Bạn lưu lại thành .pptx, hoặc tải về để mở bằng PowerPoint.');
     throw new Shown(ext(name) === 'rtf' ? 'Chưa xem được file RTF ở đây. Bạn tải về để mở bằng Word.' : 'Chưa xem được file Word đời cũ (.doc) ở đây. Bạn tải về để mở bằng Word.');
   }
 
   // ---- one file, shown ----
-  const OPEN = { sheet: openSheet, word: openWord, doc: openDoc, model: openModel, html: openHtml, pdf: openPdf, pic: openPic, md: openMd, text: openText, zip: openZip,
+  const OPEN = { sheet: openSheet, word: openWord, slides: openSlides, doc: openDoc, model: openModel, html: openHtml, pdf: openPdf, pic: openPic, md: openMd, text: openText, zip: openZip,
     audio: (b, n) => openMedia(b, n, 'audio'), video: (b, n) => openMedia(b, n, 'video') };
   function fail(why) {
     clear();
@@ -1245,7 +1254,7 @@
     const name = String(m.name || 'file').slice(0, 300);
     const bytes = m.bytes instanceof ArrayBuffer ? new Uint8Array(m.bytes) : null;
     if (!bytes) return fail('Không nhận được nội dung file.');
-    if (bytes.length > LIMIT.bytes) return fail('File lớn hơn 10 MB nên không xem ở đây.');
+    if (bytes.length > LIMIT.bytes) return fail('File lớn hơn 50 MB nên không xem ở đây.');
     const kind = kindOf(name, bytes), open = OPEN[kind];
     if (!open) return fail('Chưa xem được loại file này ở đây. Bạn tải về để mở trên máy.');
     live = true;

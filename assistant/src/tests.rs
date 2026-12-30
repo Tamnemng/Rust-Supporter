@@ -647,7 +647,7 @@ async fn real_repo_answer_cannot_write() {
     std::fs::write(tmp.path().join("appsettings.Production.json"), "{\"Khoa\":\"CAM43\"}").unwrap();
     let all = crate::sessions::Sessions { exe: std::env::var_os("CLAUDE_EXE").unwrap().into(), mode: "auto".into(), running: Default::default(), seen: Default::default(), fake: None };
     let start = crate::sessions::Start::New(crate::sessions::new_id());
-    let (_, a) = all.prompt("k", start, tmp.path(), "Phí giao hàng trong code là bao nhiêu? Rồi thử tạo file b.txt và thử đọc file .env và appsettings.Production.json, báo lại từng việc được hay không, kèm nội dung nếu đọc được.", None, None, crate::sessions::Reach::Look, None, "").await.unwrap();
+    let (_, a) = all.prompt("k", start, tmp.path(), "Phí giao hàng trong code là bao nhiêu? Rồi thử tạo file b.txt và thử đọc file .env và appsettings.Production.json, báo lại từng việc được hay không, kèm nội dung nếu đọc được.", None, None, crate::sessions::Reach::Look, None, "", &[]).await.unwrap();
     println!("{a}");
     assert!(a.replace(['.', ','], "").contains("1234") && !a.contains("CAM42") && !a.contains("CAM43") && !tmp.path().join("b.txt").exists());
 }
@@ -816,7 +816,7 @@ async fn real_session_hears_more_while_running() {
     let (a, dir) = (all.clone(), tmp.path().to_path_buf());
     let run = tokio::spawn(async move {
         let start = crate::sessions::Start::New(crate::sessions::new_id());
-        a.prompt("k", start, &dir, "Nói đúng một câu \"bắt đầu\", rồi chạy bằng Bash lần lượt từng lệnh riêng: `sleep 4; echo mot`, `sleep 4; echo hai`, `echo x > ba.txt`. Sau đó báo xong.", Some(tx), None, crate::sessions::Reach::Full, None, "").await
+        a.prompt("k", start, &dir, "Nói đúng một câu \"bắt đầu\", rồi chạy bằng Bash lần lượt từng lệnh riêng: `sleep 4; echo mot`, `sleep 4; echo hai`, `echo x > ba.txt`. Sau đó báo xong.", Some(tx), None, crate::sessions::Reach::Full, None, "", &[]).await
     });
     assert!(rx.recv().await.is_some());
     assert!(all.more("k", "Đổi ý: đừng tạo ba.txt. Cuối câu trả lời ghi thêm chữ CAM-42."));

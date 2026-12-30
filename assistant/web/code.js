@@ -197,7 +197,7 @@
     toml: ['T', 's'], ini: ['≡', 's'], sh: ['$', 'g'], ps1: ['PS', 'b'], bat: ['BAT', 'g'], cmd: ['BAT', 'g'], php: ['PHP', 'p'], rb: ['RB', 'r'],
     txt: ['≡', 's'], log: ['≡', 's'], lock: ['L', 's'], png: ['IMG', 'p'], jpg: ['IMG', 'p'], jpeg: ['IMG', 'p'], gif: ['IMG', 'p'], webp: ['IMG', 'p'],
     bmp: ['IMG', 'p'], ico: ['IMG', 'p'], avif: ['IMG', 'p'], pdf: ['PDF', 'r'], xlsx: ['XLS', 'g'], xlsm: ['XLS', 'g'], xls: ['XLS', 'g'], ods: ['XLS', 'g'],
-    csv: ['CSV', 'g'], docx: ['DOC', 'b'], glb: ['3D', 'o'], gltf: ['3D', 'o'], obj: ['3D', 'o'], stl: ['3D', 'o'], fbx: ['3D', 'o'], ply: ['3D', 'o'],
+    csv: ['CSV', 'g'], docx: ['DOC', 'b'], pptx: ['PPT', 'o'], pptm: ['PPT', 'o'], ppsx: ['PPT', 'o'], potx: ['PPT', 'o'], glb: ['3D', 'o'], gltf: ['3D', 'o'], obj: ['3D', 'o'], stl: ['3D', 'o'], fbx: ['3D', 'o'], ply: ['3D', 'o'],
     dockerfile: ['D', 'b'], env: ['ENV', 'y'], gitignore: ['G', 'o'], sln: ['SLN', 'p'],
   };
   const badge = (path) => {
@@ -206,7 +206,7 @@
     return el('span.fi.' + c, { 'aria-hidden': 'true' }, t);
   };
   // What the viewer frame shows. The first kind opens there at once; the second is text and has a preview.
-  const SEEN = new Set(['xlsx', 'xlsm', 'xls', 'ods', 'docx', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'glb', 'gltf', 'obj', 'stl', 'fbx', 'ply']);
+  const SEEN = new Set(['xlsx', 'xlsm', 'xls', 'ods', 'docx', 'pptx', 'pptm', 'ppsx', 'potx', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'glb', 'gltf', 'obj', 'stl', 'fbx', 'ply']);
   const PREVIEW = new Set(['html', 'htm', 'md', 'markdown', 'csv', 'svg']);
 
   // ---- our own small line icons, 24 units square ----
@@ -1882,5 +1882,18 @@
       if (K.view === 'tasks') drawSide();
     }).catch(() => {});
   }
+  // The page around this frame may ask for a file to be opened, such as from the changes of a job. Only that page, from
+  // this origin, and only a repository and a path inside it, as any other way of opening takes them.
+  addEventListener('message', async (e) => {
+    const m = e.data;
+    if (window.parent === window || e.source !== window.parent || e.origin !== location.origin || !m || m.rsp !== 'open') return;
+    const repo = typeof m.repo === 'string' ? m.repo : '', path = typeof m.path === 'string' ? m.path.slice(0, 1000) : '';
+    if (!repo || !path || inGit(path)) return;
+    for (let n = 0; n < 150 && !K.repos?.length; n++) await later(200);
+    const r = (K.repos || []).find((x) => x.name === repo);
+    if (!r) return toast('Trang Code chưa biết repo ' + repo);
+    if (r.name !== K.repo?.name) await choose(r);
+    if (K.repo?.name === r.name) openFile(path);
+  });
   start();
 })();

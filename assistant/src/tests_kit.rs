@@ -325,7 +325,7 @@ async fn a_question_about_code_goes_to_the_agent_of_its_repo() {
 #[tokio::test]
 async fn a_guarded_look_up_never_starts_without_a_judge() {
     let r = rig("fyi").await;
-    let e = r.app.sessions.prompt("k", Start::New(new_id()), r.tmp.path(), "x", None, None, Reach::Guarded, None, "").await.unwrap_err();
+    let e = r.app.sessions.prompt("k", Start::New(new_id()), r.tmp.path(), "x", None, None, Reach::Guarded, None, "", &[]).await.unwrap_err();
     assert!(e.to_string().contains("xét từng lệnh"), "{e}");
 }
 

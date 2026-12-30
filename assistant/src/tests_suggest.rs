@@ -123,3 +123,28 @@ async fn closed_assistant_suggests_nothing() {
     assert_eq!(ask(&r, "suggest", json!({"chat":"DLAN"})).await["no"], crate::gate::NEED);
     assert!(asked(&r).is_empty());
 }
+
+/// Asked twice for the same chat: the second is turned away. It once waited for itself for good, and with it everything.
+#[test]
+fn a_second_suggestion_for_a_chat_is_turned_away_and_nothing_hangs() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let key = || "test|C0HANG|a".to_string();
+        let first = crate::suggest::hold(key());
+        let second = crate::suggest::hold(key()).is_none();
+        // Turned away, it must not free the place of the first.
+        let third = crate::suggest::hold(key()).is_none();
+        let had = first.is_some();
+        drop(first);
+        tx.send((had, second, third, crate::suggest::hold(key()).is_some())).unwrap();
+    });
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)).expect("đứng luôn"), (true, true, true, true));
+}
+
+#[test]
+fn a_program_that_stands_still_is_noticed_once() {
+    let mut last = (0, 0);
+    assert!((1..50).all(|n| !crate::stands(&mut last, n, 3)));
+    assert_eq!((0..6).map(|_| crate::stands(&mut last, 49, 3)).collect::<Vec<_>>(), [false, false, true, false, false, false]);
+    assert!(!crate::stands(&mut last, 50, 3));
+}

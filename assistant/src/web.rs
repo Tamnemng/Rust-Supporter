@@ -107,10 +107,10 @@ pub fn link(base: &str, key: &Key) -> String {
 /// by its sum, and Chime's own hosts are the only ones it may talk to besides this computer. "Code" is a page in a frame.
 static PAGE: LazyLock<(String, String)> = LazyLock::new(|| {
     let sum = |x: &[u8]| STANDARD.encode(Sha256::digest(x));
-    let css = [include_str!("../web/app.css"), include_str!("../web/slack.css"), include_str!("../web/huddle.css"), include_str!("../web/look.css"), include_str!("../web/bubble.css"), include_str!("../web/split.css"), include_str!("../web/news.css"), include_str!("../web/skills.css"), include_str!("../web/brains.css"), include_str!("../web/suggest.css"), include_str!("../web/jobs.css"), include_str!("../web/aide.css"), include_str!("../web/devices.css"), include_str!("../web/twins.css")].join("\n").replace('\r', "");
+    let css = [include_str!("../web/app.css"), include_str!("../web/slack.css"), include_str!("../web/huddle.css"), include_str!("../web/look.css"), include_str!("../web/bubble.css"), include_str!("../web/split.css"), include_str!("../web/news.css"), include_str!("../web/skills.css"), include_str!("../web/brains.css"), include_str!("../web/suggest.css"), include_str!("../web/jobs.css"), include_str!("../web/aide.css"), include_str!("../web/devices.css"), include_str!("../web/twins.css"), include_str!("../web/work.css")].join("\n").replace('\r', "");
     let js = [
         include_str!("../web/slack/data.js"), include_str!("../web/slack/text.js"), include_str!("../web/slack/side.js"), include_str!("../web/slack/talk.js"),
-        include_str!("../web/slack/write.js"), include_str!("../web/slack/views.js"), include_str!("../web/slack.js"), include_str!("../web/split.js"), include_str!("../web/huddle.js"), include_str!("../web/look.js"), include_str!("../web/bubble.js"), include_str!("../web/news.js"), include_str!("../web/skills.js"), include_str!("../web/brains.js"), include_str!("../web/suggest.js"), include_str!("../web/jobs.js"), include_str!("../web/aide.js"), include_str!("../web/devices.js"), include_str!("../web/twins.js"), include_str!("../web/app.js"),
+        include_str!("../web/slack/write.js"), include_str!("../web/slack/views.js"), include_str!("../web/slack.js"), include_str!("../web/split.js"), include_str!("../web/huddle.js"), include_str!("../web/look.js"), include_str!("../web/bubble.js"), include_str!("../web/news.js"), include_str!("../web/skills.js"), include_str!("../web/brains.js"), include_str!("../web/suggest.js"), include_str!("../web/jobs.js"), include_str!("../web/work.js"), include_str!("../web/aide.js"), include_str!("../web/devices.js"), include_str!("../web/twins.js"), include_str!("../web/app.js"),
     ].join("\n").replace('\r', "").replace("{{chime}}", &format!("sha256-{}", sum(include_bytes!("../web/vendor/chime.js"))));
     let rule = format!("default-src 'none'; script-src 'sha256-{}' 'self'; style-src 'sha256-{}'; connect-src 'self' wss://*.chime.aws https://*.chime.aws; worker-src blob:; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", sum(js.as_bytes()), sum(css.as_bytes()));
     (include_str!("../web/index.html").replace("{{css}}", &css).replace("{{js}}", &js), rule)
@@ -130,7 +130,7 @@ fn page() -> Answer {
 const CODE_RULE: &str = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 /// Files of other people are shown in a page of its own that can reach nothing: no address, no key, no storage.
 const VIEW_RULE: &str = "sandbox allow-scripts; default-src 'none'; script-src 'self'; worker-src blob:; style-src 'self' 'unsafe-inline'; font-src data: blob:; img-src data: blob:; media-src data: blob:; frame-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-const CODE: [(&str, &str, &[u8]); 16] = [
+const CODE: [(&str, &str, &[u8]); 17] = [
     ("chime.js", "text/javascript; charset=utf-8", include_bytes!("../web/vendor/chime.js")),
     ("code", "text/html; charset=utf-8", include_bytes!("../web/code.html")),
     ("code.js", "text/javascript; charset=utf-8", include_bytes!("../web/code.js")),
@@ -142,6 +142,8 @@ const CODE: [(&str, &str, &[u8]); 16] = [
     ("git.css", "text/css; charset=utf-8", include_bytes!("../web/git.css")),
     ("view", "text/html; charset=utf-8", include_bytes!("../web/view.html")),
     ("view.js", "text/javascript; charset=utf-8", include_bytes!("../web/view.js")),
+    // Named "view." so it is served to the sandboxed page like view.js.
+    ("view.slides.js", "text/javascript; charset=utf-8", include_bytes!("../web/slides.js")),
     ("view.css", "text/css; charset=utf-8", include_bytes!("../web/view.css")),
     ("vendor/office.js", "text/javascript; charset=utf-8", include_bytes!("../web/vendor/office.js")),
     ("vendor/three.js", "text/javascript; charset=utf-8", include_bytes!("../web/vendor/three.js")),
@@ -414,6 +416,10 @@ impl App {
             Some(w) if w.starts_with("twin_") => self.twin_ask(w, v).await,
             // Another computer checks that this address belongs to the holder of the key.
             Some("code") => self.code_of(v["task"].as_i64().context("thiếu số việc")?).await,
+            // The page of a job: what its session does step by step, and what it changed. As 'code', only the owner's
+            // page has the key, and a page on another computer asks the one that works.
+            Some("trace") => self.trace(v).await,
+            Some("changes") => self.changes(v["task"].as_i64().context("thiếu số việc")?).await,
             Some("proof") => Ok(json!({"proof":v["nonce"].as_str().filter(|n| n.len() <= 100)})),
             // Claude Code on this computer: look again, switch the assistant on or off, sign in.
             Some("claude_look") => self.claude_look().await,
