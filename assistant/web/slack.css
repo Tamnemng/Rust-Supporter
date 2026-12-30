@@ -330,10 +330,12 @@ kbd{font:12px var(--mono);background:var(--card);border:1px solid var(--line);bo
 
 /* tick boxes at the messages while the box speaks to the assistant */
 .ml.picking .msg{padding-left:30px}
-.mtick{position:absolute;left:6px;top:10px;width:18px;height:18px;display:grid;place-items:center;border-radius:4px;z-index:1}
-.mtick input{width:15px;height:15px;margin:0;accent-color:var(--accent);cursor:pointer}
-.mtick.sug{box-shadow:0 0 0 1.5px var(--accent);outline-offset:0}
-.mtick.sug:not(.on)::after{content:"";position:absolute;inset:-3px;border:1px dashed var(--accent);border-radius:6px;pointer-events:none}
+.mtick{position:absolute;left:2px;top:6px;width:28px;height:36px;display:grid;place-items:center;z-index:1;cursor:pointer}
+.mtick input{appearance:none;box-sizing:border-box;width:18px;height:18px;margin:0;display:grid;place-items:center;border:1.5px solid color-mix(in srgb,var(--ink) 45%,transparent);border-radius:5px;background:var(--bg);cursor:pointer}
+.mtick input::after{content:"";width:9px;height:4px;margin-top:-3px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg);opacity:0}
+.mtick input:hover,.mtick.maybe input{border-color:var(--accent)}
+.mtick input:checked{background:var(--accent);border-color:var(--accent)}.mtick input:checked::after{opacity:1}
+.mtick input:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .msg:has(.mtick.on){background:color-mix(in srgb,var(--accent) 9%,transparent)}
 
 /* the assistant's notes in a conversation: only the owner sees them */

@@ -23,9 +23,9 @@ use tokio::{
     sync::{Notify, mpsc, oneshot},
 };
 
-/// What an order says when RSP is not there to take it. Nothing reached Slack then.
 /// How long Slack's page may take to say who is signed in.
 const OPENING: Duration = Duration::from_secs(15);
+/// What an order says when RSP is not there to take it. Nothing reached Slack then.
 pub const AWAY: &str = "chưa đăng nhập Slack trong RSP, hoặc RSP chưa mở";
 /// An order went out and no answer came: Slack may or may not have done it.
 const UNCLEAR: &str = "RSP không trả lời kịp, chưa rõ Slack đã nhận hay chưa";

@@ -79,9 +79,10 @@ function twinsView(x) {
 
   // ---- drawing ----
   function status(p) {
-    if (p.on) return 'đang bật' + (p.ms != null ? ` · trễ ${p.ms} ms` : '');
+    const ways = { direct: ' · nối thẳng', relay: ' · qua trạm trung chuyển', cloud: ' · qua Cloudflare' };
+    if (p.on) return 'đang bật' + (p.ms != null ? ` · trễ ${p.ms} ms` : '') + (ways[p.way] || '');
     const since = p.lost || p.seen;
-    return since ? 'đang tắt từ ' + at(since) : 'chưa thấy trả lời';
+    return since ? 'chưa nối được từ ' + at(since) : 'chưa thấy trả lời';
   }
   function card(p, me) {
     const v = T.v, works = p.id === v.worker;
@@ -118,7 +119,7 @@ function twinsView(x) {
     const w = v.peers.find((p) => p.id === v.worker);
     if (!w || w.on || T.waited === v.worker + v.epoch) return null;
     return el('div.twoff', { role: 'status' },
-      el('span', null, `Máy làm việc ${w.name} ${status(w)}. Không có gì tự chuyển: tin mới chờ ${w.name} bật lại.`),
+      el('span', null, `Máy làm việc ${w.name} ${status(w)}: máy đó tắt, hoặc đang bật mà mạng chưa thông. Không có gì tự chuyển: tin mới chờ nối lại được.`),
       el('div.row', null, el('button.btn', { type: 'button', onclick: () => { T.waited = v.worker + v.epoch; paint(); } }, 'Chờ'),
         el('button.btn.go', { type: 'button', onclick: () => moveTo(v.me.id) }, 'Chuyển sang máy này')));
   }
@@ -156,6 +157,7 @@ function twinsView(x) {
       pairing(), strangers(),
       !alone ? (x.on() ? choice() : el('p.dim', null, 'Kết nối Claude rồi chọn ở đây máy nào làm việc cho trợ lý.')) : null,
       !alone ? workerNote() : null,
+      !alone && v.open === false ? el('p.say', { role: 'status' }, 'Máy khác chưa vào được máy này vì đường ra ngoài đang hỏng. RSP đang tự thử lại.') : null,
     ];
   }
   function paint() {
@@ -183,7 +185,7 @@ function twinsView(x) {
   function head(t) {
     if (!t?.at) return null;
     if (!t.off) return el('span.twinat', { role: 'status' }, String(t.at));
-    const words = t.seen ? `Máy làm việc ${t.name} đang tắt từ ${at(t.seen)}` : String(t.at);
+    const words = t.seen ? `Chưa nối được với máy làm việc ${t.name} từ ${at(t.seen)}` : String(t.at);
     if (T.waited === 'head' + t.name) return el('span.twinat.bad', { role: 'status' }, words);
     return el('span.twinat.bad', { role: 'status' }, words,
       el('button.link', { type: 'button', onclick: () => { T.waited = 'head' + t.name; x.draw(); } }, 'Chờ'),

@@ -2,7 +2,7 @@
 name = "deskdive-assistant"
 version = "0.10.2"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.91"
 description = "Notification triage, phone approval and bug-fix assistant (personal companion to DeskDive)"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -17,8 +17,9 @@ clipboard-win = "5"
 flate2 = "1"
 futures = "0.3"
 http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "server"] }
+hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+iroh = "1.7"
 keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream"] }
 qrcode = { version = "0.14", default-features = false }

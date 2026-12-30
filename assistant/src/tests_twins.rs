@@ -20,14 +20,14 @@ use tokio::net::TcpListener;
 /// (number, topic, message), as the relay keeps them.
 type Posts = Arc<Mutex<Vec<(u64, String, String)>>>;
 
-fn local(u: &Url) -> bool {
+pub(crate) fn local(u: &Url) -> bool {
     u.scheme() == "http" && u.host_str() == Some("127.0.0.1")
 }
 
-const LOCAL: Allow = Allow { relay: local, home: local };
+const LOCAL: Allow = Allow { relay: local, home: local, direct: crate::direct::Way::Off };
 
 /// Like ntfy: posts to a topic, and polls of several topics at once from a number on.
-async fn relay() -> (String, Posts) {
+pub(crate) async fn relay() -> (String, Posts) {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let posts: Posts = Default::default();
@@ -74,7 +74,7 @@ fn put(posts: &Posts, topic: &str, body: String) {
 
 // Each computer has a web key of its own. A test runs on one thread, so the keys live there.
 thread_local! { static KEYS: RefCell<[Option<Key>; 2]> = const { RefCell::new([None, None]) }; }
-fn key_of(n: usize) -> Option<Key> {
+pub(crate) fn key_of(n: usize) -> Option<Key> {
     KEYS.with(|k| k.borrow()[n].clone())
 }
 fn new_key(n: usize) -> anyhow::Result<Key> {
@@ -87,14 +87,14 @@ fn read1() -> Option<Key> { key_of(1) }
 fn make0() -> anyhow::Result<Key> { new_key(0) }
 fn make1() -> anyhow::Result<Key> { new_key(1) }
 
-struct One {
-    r: Rig,
+pub(crate) struct One {
+    pub(crate) r: Rig,
     n: usize,
-    home: String,
-    id: String,
+    pub(crate) home: String,
+    pub(crate) id: String,
     name: String,
     keep: Arc<Mutex<Option<String>>>,
-    phone: Key,
+    pub(crate) phone: Key,
 }
 
 const TEAM: &str = "T0DEMO";
@@ -102,6 +102,10 @@ const ME: &str = "U0CHUMAY";
 
 /// A computer of the owner: signed in to the made-up Slack, its page served, its address told on the relay.
 async fn one(relay: &str, n: usize, name: &str) -> One {
+    one_with(relay, n, name, LOCAL).await
+}
+
+pub(crate) async fn one_with(relay: &str, n: usize, name: &str, allow: Allow) -> One {
     let mut r = rig("fyi").await;
     let phone = Key::generate();
     {
@@ -121,17 +125,17 @@ async fn one(relay: &str, n: usize, name: &str) -> One {
     r.app.db().set_meta("others", "1").unwrap();
     r.app.keep_others(&mut Others::default(), &home).await;
     let keep: Arc<Mutex<Option<String>>> = Default::default();
-    twins::start(&r.app, Setup { vault: Vault::memory(keep.clone()), allow: LOCAL, name: name.into() }).unwrap();
+    twins::start(&r.app, Setup { vault: Vault::memory(keep.clone()), allow, name: name.into() }).unwrap();
     let mut o = One { r, n, home, id: String::new(), name: name.into(), keep, phone };
     o.id = o.ask("twin_state", json!({})).await["me"]["id"].as_str().unwrap().to_string();
     o
 }
 
 impl One {
-    async fn ask(&self, what: &str, v: Value) -> Value {
+    pub(crate) async fn ask(&self, what: &str, v: Value) -> Value {
         self.r.app.twin_ask(what, &v).await.unwrap()
     }
-    async fn tick(&self) {
+    pub(crate) async fn tick(&self) {
         twins::tick(&self.r.app, true).await.unwrap();
     }
     fn works(&self) -> bool {
@@ -140,11 +144,11 @@ impl One {
     fn tasks(&self) -> i64 {
         self.r.app.db().0.query_row("SELECT count(*) FROM tasks", [], |r| r.get(0)).unwrap()
     }
-    fn worker(&self) -> String {
+    pub(crate) fn worker(&self) -> String {
         twins::rec(&self.r.app.db()).map(|r| r.w).unwrap_or_default()
     }
     /// The page of this computer, as a browser talks to it.
-    async fn page(&self, what: &str, v: Value) -> Value {
+    pub(crate) async fn page(&self, what: &str, v: Value) -> Value {
         let key = key_of(self.n).unwrap();
         let body = key.lock(&format!("{UP}/{what}"), &v).unwrap();
         let r = reqwest::Client::new().post(format!("{}/{}/{what}", self.home, door(&key))).body(body).send().await.unwrap();
@@ -165,7 +169,7 @@ impl One {
 }
 
 /// Both see each other, the owner compares the digits and says "Giống nhau" on both. Returns the digits.
-async fn pair(a: &One, b: &One) -> String {
+pub(crate) async fn pair(a: &One, b: &One) -> String {
     a.tick().await;
     b.tick().await;
     a.tick().await;

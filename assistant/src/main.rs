@@ -3,6 +3,9 @@ mod brains;
 #[cfg(test)]
 mod tests_brains;
 mod devices;
+mod direct;
+#[cfg(test)]
+mod tests_direct;
 #[cfg(test)]
 mod tests_devices;
 mod jobs;
@@ -492,6 +495,8 @@ async fn run(cfg: Config) -> Result<()> {
         Ok(_) => {
             let a = app.clone();
             keep("máy của bạn", move || twins::run(a.clone()));
+            let a = app.clone();
+            keep("nối thẳng", move || direct::run(a.clone()));
         }
         Err(e) => report("máy của bạn", Err(e)),
     }

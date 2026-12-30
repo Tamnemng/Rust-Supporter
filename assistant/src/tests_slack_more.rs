@@ -69,7 +69,7 @@ async fn home_has_the_sidebar_as_the_owner_arranged_it() {
     let at = |id: &str| (chat(&home, id)["section"].as_str().unwrap().to_string(), chat(&home, id)["star"] == true);
     assert_eq!([at("DLAN"), at("CDEV"), at("CALL"), at("DMAI1")], [("L1".to_string(), true), ("L2".to_string(), false), ("L3".to_string(), false), ("L4".to_string(), false)]);
     assert_eq!(chat(&home, "CMUTE")["muted"], true);
-    assert_eq!((&home["me_status"], &home["unread_threads"]), (&json!({"text":"","emoji":"","away":true,"dnd":true}), &json!(3)));
+    assert_eq!((&home["me_status"], &home["unread_threads"]), (&json!({"text":"","emoji":"","away":true,"dnd":true,"dnd_until":0}), &json!(3)));
     assert!(home["icon"].as_str().unwrap().starts_with("data:image/png;base64,"));
     // Kept a while, not asked with every look.
     r.app.slack_ask(&json!({"what":"home"})).await.unwrap();
@@ -220,7 +220,8 @@ async fn the_page_reaches_the_rest_of_slack() {
     let home = ask(json!({"what":"home"})).await;
     assert_eq!((&chat(&home, "CDEV")["star"], &chat(&home, "CDEV")["section"], &chat(&home, "CMUTE")["muted"], &chat(&home, "DLAN")["unread"]), (&json!(true), &json!("L1"), &json!(false), &json!(true)));
     assert_eq!(arg("stars.add", "channel"), "CDEV");
-    assert_eq!((arg("users.prefs.setNotifications", "name"), arg("users.prefs.setNotifications", "value"), arg("users.prefs.setNotifications", "channel_id")), ("muted".into(), "false".into(), "CMUTE".into()));
+    assert_eq!((arg("users.prefs.setNotifications", "channel_ids"), arg("users.prefs.setNotifications", "global")), ("CMUTE".into(), "false".into()));
+    assert!(arg("users.prefs.setNotifications", "prefs").contains(r#""name":"muted""#));
     assert_eq!(arg("conversations.mark", "ts"), "5.000000");
     assert_eq!((arg("subscriptions.thread.mark", "thread_ts"), arg("subscriptions.thread.mark", "ts")), ("100.000001".into(), "101.000001".into()));
 
@@ -256,7 +257,9 @@ async fn the_page_reaches_the_rest_of_slack() {
     ask(json!({"what":"away","on":true})).await;
     ask(json!({"what":"dnd","minutes":30})).await;
     assert_eq!((arg("users.setPresence", "presence"), arg("dnd.setSnooze", "num_minutes")), ("away".into(), "30".into()));
-    assert_eq!(ask(json!({"what":"home"})).await["me_status"], json!({"text":"Đi gặp khách","emoji":":car:","away":true,"dnd":true}));
+    let mut status = ask(json!({"what":"home"})).await["me_status"].take();
+    assert!(status["dnd_until"].take().as_i64().unwrap() > 1700);
+    assert_eq!(status, json!({"text":"Đi gặp khách","emoji":":car:","away":true,"dnd":true,"dnd_until":null}));
     ask(json!({"what":"dnd","minutes":0})).await;
     assert_eq!(f.of("dnd.endSnooze").len(), 1);
 

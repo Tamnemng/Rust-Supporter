@@ -397,6 +397,8 @@ async fn only_the_owner_teaches_and_sets_status() {
     assert_eq!(r.app.db.lock().unwrap().notes().unwrap(), "");
     assert_eq!(r.app.db.lock().unwrap().meta("status").unwrap(), None);
     r.phone("1", json!({"type":"text","text":"tôi đang họp, gọi Lan là chị nhé"})).await;
+    // Noting something on the way does not take the place of the answer.
+    assert!(r.texts().contains("🧠 Đã nhớ") && r.texts().contains("trừ thay vì cộng"), "{}", r.texts());
     r.toast("Lan Vu", "Tâm bận không").await;
     let p = r.last_prompt();
     assert!(p.contains("tự ghi: đang họp (lúc") && p.contains("gọi Lan là chị"));

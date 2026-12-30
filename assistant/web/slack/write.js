@@ -73,7 +73,9 @@ slackView.write = (z) => {
     const aiBox = el('div.wbox.aibox', { hidden: true }, aiTa,
       el('div.aichips', { role: 'group', 'aria-label': 'Việc nhanh cho trợ lý' }, CHIPS.map(([kind, word]) => el('button.aichip', { type: 'button', onclick: () => aiGo(kind) }, word))),
       el('div.wtools', null, picks, el('label.also', null, fullTick, 'Giao 100%'), el('span.grow'), el('button.aigo', { type: 'button', title: 'Giao cho trợ lý (Enter)', onclick: () => aiGo('') }, 'Giao')));
-    const node = el('div.wr', { role: 'group', 'aria-label': 'Soạn tin' }, sg, aiHint, swSl, wbox, aiBox, file);
+    const aiNames = el('div.names');
+    x.atNames?.(aiTa, aiNames);
+    const node = el('div.wr', { role: 'group', 'aria-label': 'Soạn tin' }, sg, aiNames, aiHint, swSl, wbox, aiBox, file);
     const w = { node, ta, fmt, chat, thread, mode: 'sl', picked: new Set(), swSl, wtools };
     writers.set(k, w);
     // The parts that add to the box: suggestions under the text, the assistant's own button in the tools.
@@ -337,7 +339,7 @@ slackView.write = (z) => {
       }
       const box = t.firstChild, s = sug.has(ts), picked = w.picked.has(ts);
       box.checked = picked;
-      t.classList.toggle('sug', s); t.classList.toggle('on', picked);
+      t.classList.toggle('maybe', s); t.classList.toggle('on', picked);
       const words = 'Gửi kèm cho trợ lý: ' + (m.who || K.people.get(m.user)?.name || '') + ', ' + z.flat(z.plain(m.text)).slice(0, 60) + (s ? ' (gợi ý)' : '');
       if (box.getAttribute('aria-label') !== words) { box.setAttribute('aria-label', words); t.title = s ? 'Gợi ý gửi kèm cho trợ lý' : 'Gửi kèm cho trợ lý'; }
     }
@@ -369,7 +371,7 @@ slackView.notes = (z) => {
   /** The tasks that belong to this chat, closed ones too: their words stay in the conversation. */
   function linked(c) {
     const names = z.called(c);
-    return new Set(x.S.tasks.filter((t) => t.thread?.startsWith(c.id + ':') || [t.channel, t.chat, t.waits_in].some((n) => n && names.includes(n))).map((t) => t.task));
+    return new Set(x.S.tasks.filter((t) => t.thread?.startsWith(c.id + ':') || [t.channel, t.chat, t.waits_in, t.asked_in].some((n) => n && names.includes(n))).map((t) => t.task));
   }
   function rows(c) {
     const feed = x.feed?.() || [], tasks = linked(c), mark = noteMark(c), out = [], cids = new Set(), told = new Set();

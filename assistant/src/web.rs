@@ -356,6 +356,9 @@ impl App {
             let mut c = self.shown(&t);
             c["at"] = json!(at * 1000);
             c["full"] = json!(db.full(t.id));
+            if t.channel == crate::store::OWNER && let Some(chat) = asked_in(&t.context) {
+                c["asked_in"] = json!(chat);
+            }
             crate::rights::mark(&db, &t, &mut c)?;
             if let Some(place) = db.meta(&format!("waits:{}", t.id))?.filter(|x| !x.is_empty() && t.status != "closed") {
                 c["waits_in"] = json!(place.split('|').next());
@@ -421,4 +424,9 @@ impl App {
             _ => Ok(json!({})),
         }
     }
+}
+
+/// The Slack chat the owner was looking at when these words were written; the page adds it to them.
+pub fn asked_in(words: &str) -> Option<&str> {
+    words.rsplit_once("(Tôi đang xem cuộc trò chuyện \"")?.1.split_once("\" trên Slack.)").map(|x| x.0)
 }

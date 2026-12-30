@@ -31,6 +31,8 @@ pub struct Code {
 pub struct Allow {
     pub relay: fn(&Url) -> bool,
     pub home: fn(&Url) -> bool,
+    /// How paired computers reach each other besides the tunnel.
+    pub direct: crate::direct::Way,
 }
 
 fn https(u: &Url) -> bool {
@@ -41,7 +43,7 @@ fn cloud(u: &Url) -> bool {
     https(u) && u.port().is_none() && u.host_str().and_then(|h| h.strip_suffix(".trycloudflare.com")).is_some_and(|n| !n.is_empty() && !n.contains('.'))
 }
 
-pub const REAL: Allow = Allow { relay: https, home: cloud };
+pub const REAL: Allow = Allow { relay: https, home: cloud, direct: crate::direct::Way::Real };
 
 impl Code {
     pub fn text(&self) -> String {

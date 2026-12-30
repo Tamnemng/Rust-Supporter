@@ -133,3 +133,10 @@ async fn web_demo() {
     println!("DEMO {key}/#{}", KEY.text());
     tokio::time::sleep(Duration::from_secs(std::env::var("WEB_DEMO").unwrap().parse().unwrap())).await;
 }
+
+#[test]
+fn the_chat_a_word_was_about_is_known() {
+    use crate::web::asked_in;
+    assert_eq!(asked_in("chị nghỉ á??\n(Tôi đang xem cuộc trò chuyện \"kho-dev\" trên Slack.)"), Some("kho-dev"));
+    assert_eq!(asked_in("chị nghỉ á??"), None);
+}

@@ -13,7 +13,7 @@ fn the_qr_code_is_drawn_from_its_modules() {
 #[tokio::test]
 async fn the_code_for_another_computer_carries_the_web_key_and_is_switched_on() {
     let r = rig("fyi").await;
-    let any = Allow { relay: |_| true, home: |_| true };
+    let any = Allow { relay: |_| true, home: |_| true, direct: crate::direct::Way::Off };
     let got = r.app.device_ask("device_code", &json!({})).await.unwrap();
     let code = Code::parse(got["code"].as_str().unwrap(), any).unwrap();
     assert_eq!(code.key.text(), Key([7; 32]).text());

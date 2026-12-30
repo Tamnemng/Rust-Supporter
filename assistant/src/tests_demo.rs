@@ -687,9 +687,9 @@ fn write(all: &Shared, w: &mut World, method: &str, a: &HashMap<String, String>)
     let (chat, ts) = (get("channel"), get("timestamp"));
     Some(match method {
         "users.prefs.setNotifications" => {
-            let c = get("channel_id");
+            let c = get("channel_ids");
             w.muted.retain(|x| *x != c);
-            if get("value") == "true" {
+            if get("prefs").contains(r#""value":"true""#) {
                 w.muted.push(c);
             }
             ok

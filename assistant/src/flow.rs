@@ -849,15 +849,19 @@ impl App {
         let (chat, key) = (to.name.clone(), to.thread.as_ref().and_then(|x| thread_key(&x.0)));
         // Straight to Slack, with no window and no keys, whenever the place is certain.
         let (mut begun, mut direct) = (false, None);
+        let mut tagged = None;
         if let Some(place) = self.slack.place(&to) {
+            let words = self.slack.tagged(&place, text).await?;
             begun = true;
             if !begin()? {
                 bail!(GONE);
             }
             let mark = crate::sessions::new_id();
             self.db().sign(&mark, how)?;
-            direct = Some(self.slack.send(&place, text, to.file.as_deref(), &mark).await.map(drop)).filter(|r| !r.as_ref().is_err_and(crate::slack::unreached));
+            direct = Some(self.slack.send(&place, &words, to.file.as_deref(), &mark).await.map(drop)).filter(|r| !r.as_ref().is_err_and(crate::slack::unreached));
+            tagged = Some(words);
         }
+        let text = tagged.as_deref().unwrap_or(text);
         let sent = match direct {
             Some(r) => r,
             None if self.slack.on() && !begun => bail!("Slack không có chat nào tên \"{chat}\", hoặc có nhiều hơn một. Bạn cho tôi đúng tên nhé"),
@@ -1723,8 +1727,6 @@ impl App {
                     };
                     let status = own("status", "status_from", "trạng thái của bạn");
                     let learn = own("learn", "learn_from", "điều cần nhớ");
-                    // Those are confirmed one by one.
-                    noted = !refused.is_empty() || !status.is_empty() || !learn.is_empty();
                     if !refused.is_empty() {
                         self.tell(&format!("⚠️ Tôi CHƯA lưu {} vì không thấy bạn nói rõ như vậy. Bạn nhắn lại cho rõ, hoặc gõ \"nhớ: ...\" nhé.", refused.join(", "))).await?;
                     }
@@ -1733,7 +1735,8 @@ impl App {
                     }
                     // Only once, also when the owner says more about the same task.
                     let orders = v["events"].as_array().cloned().unwrap_or_default();
-                    noted |= self.plan_orders(&words, &orders).await?;
+                    // The calendar confirms each change, and that is the answer, unless something was asked as well.
+                    noted = self.plan_orders(&words, &orders).await? && !words.contains('?');
                     if !learn.is_empty() {
                         let said = self.save_note(0, &learn)?.map_or_else(|why| why, |n| format!("🧠 Đã nhớ (#{n}): {learn}"));
                         self.tell(&said).await?;
@@ -2187,7 +2190,8 @@ impl App {
         }
         self.auto_done(id, t.rev)?;
         // An answer to the owner must be heard. A closed card is silent.
-        if (told || t.channel == OWNER) && t.kind == "fyi" && !noted {
+        // A lesson noted on the way has its own line, which says nothing of what the owner asked.
+        if (told || t.channel == OWNER) && t.kind == "fyi" && !noted && !t.summary.trim().is_empty() {
             return self.say(&t, &tail(&t.summary, 3000)).await;
         }
         if told && t.status == "waiting" {
@@ -2675,7 +2679,7 @@ impl App {
                 if !all.contains(&c) { all.push(c); }
             }
             let all: Vec<_> = all.iter().map(|c| entry(c)).collect();
-            format!("<ten_hoi_thoai>\n{}\n</ten_hoi_thoai>\n", data(&all.join("\n")))
+            format!("<ten_hoi_thoai>\n{}\n</ten_hoi_thoai>\nChủ bảo tag ai, hoặc viết @ trước tên ai, thì trong câu gửi đi cũng viết @ ngay trước đủ tên người đó, ví dụ \"@Lan Vu\": lúc gửi nó thành tag thật.\n", data(&all.join("\n")))
         } else {
             String::new()
         };

@@ -235,7 +235,8 @@ mod tests {
     fn the_changelog_has_a_first_part_with_news() {
         let (head, body) = top(include_str!("../../../docs/CHANGELOG.md")).expect("docs/CHANGELOG.md: phần đầu trống");
         assert!(!head.is_empty());
-        assert!(!things(&body).is_empty());
+        // A version may bring only repairs.
+        assert!(body.contains("- "));
         assert_eq!(top("# Nhật ký\n\n## Bản tới\n\n### Mới\n\n## 0.9.1\n### Mới\n- Cũ"), None);
         assert_eq!(top("## Bản tới\n### Sửa lỗi\n- Nút gửi\n## 0.9.1\n- Cũ").unwrap(), (String::from("Bản tới"), String::from("### Sửa lỗi\n- Nút gửi")));
     }

@@ -22,7 +22,7 @@ fn local(u: &Url) -> bool {
     u.scheme() == "http" && u.host_str() == Some("127.0.0.1")
 }
 
-const LOCAL: Allow = Allow { relay: local, home: local };
+const LOCAL: Allow = Allow { relay: local, home: local, direct: crate::direct::Way::Off };
 
 /// Keeps what is posted to a topic and gives it back like ntfy's poll, with a line of something else in between.
 async fn relay() -> (String, Posts) {

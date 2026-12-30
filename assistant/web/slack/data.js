@@ -45,7 +45,7 @@ slackView.data = (z) => {
   const after1 = (ts) => { const [a, b = '0'] = String(ts).split('.'); const n = Number(b.padEnd(6, '0')) + 1; return n >= 1e6 ? `${Number(a) + 1}.000000` : `${a}.${String(n).padStart(6, '0')}`; };
 
   // ---- what is known ----
-  let loading = null, once = false, again = 0;
+  let loading = null, once = false, again = 0, pause = 0;
   /** `fresh`: something changed since a look that is still under way, so another one follows it. */
   function load(fresh) {
     if (fresh && loading) return loading.catch(() => {}).then(() => load());
@@ -58,6 +58,10 @@ slackView.data = (z) => {
         K.chats = new Map(h.chats.map((c) => [c.id, c]));
         for (const c of K.chats.values()) if (c.kind === 'group') { c.login ??= c.name; c.name = groupName(c); }
         if (K.on) extras();
+        // The pause of notifications ends by itself, and Slack says nothing then.
+        clearTimeout(pause);
+        const left = K.status.dnd && K.status.dnd_until ? K.status.dnd_until * 1000 - Date.now() : 0;
+        if (left > 0 && left < 2e9) pause = setTimeout(() => load(true).catch(() => {}), left + 1000);
         // It says by itself when it is there; this is for when it turns out that nobody is signed in.
         clearTimeout(again);
         if (K.busy) again = setTimeout(() => load().catch(() => {}), 3000);

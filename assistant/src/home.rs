@@ -83,7 +83,7 @@ fn door(key: &Key) -> String {
 }
 
 pub type Answer = Response<Whole<Bytes>>;
-type Take = Arc<dyn Fn(Value) + Send + Sync>;
+pub type Take = Arc<dyn Fn(Value) + Send + Sync>;
 
 pub fn answer(code: StatusCode, body: String) -> Answer {
     let mut r = Response::new(Whole::new(Bytes::from(body)));
@@ -158,15 +158,31 @@ pub async fn serve(app: Arc<App>, l: &TcpListener, take: Take) -> Result<()> {
         let _ = sock.set_nodelay(true);
         let (app, take) = (app.clone(), take.clone());
         tokio::spawn(async move {
-            let one = service_fn(|r| {
-                let (app, take) = (app.clone(), take.clone());
-                async move { Ok::<_, Infallible>(handle(app, take, r).await) }
-            });
-            let _ = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(30)).max_buf_size(16384)
-                .serve_connection(TokioIo::new(sock), one).await;
+            serve_one(sock, app, take, false).await;
             drop(slot);
         });
     }
+}
+
+/// One connection, with the same limits wherever it comes from. Another of the owner's computers gets the page's door
+/// alone and one request per stream.
+pub(crate) async fn serve_one<T>(io: T, app: Arc<App>, take: Take, page_only: bool)
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let one = service_fn(|r| {
+        let (app, take) = (app.clone(), take.clone());
+        async move { Ok::<_, Infallible>(if page_only { page(app, take, r).await } else { handle(app, take, r).await }) }
+    });
+    let _ = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(30)).max_buf_size(16384)
+        .keep_alive(!page_only).serve_connection(TokioIo::new(io), one).await;
+}
+
+async fn page(app: Arc<App>, take: Take, r: Request<Incoming>) -> Answer {
+    let path = r.uri().path().to_string();
+    let Some((key, what)) = path.trim_start_matches('/').split_once('/') else { return answer(StatusCode::NOT_FOUND, String::new()) };
+    let (key, what) = (key.to_string(), what.to_string());
+    crate::web::handle(app, &*take, &key, &what, r).await
 }
 
 /// The version in the name of an app file: DeskDive-0.7.0.apk.

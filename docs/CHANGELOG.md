@@ -4,7 +4,16 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 
 ## Bản tới
 
+### Mới
+- Gõ @ khi nhắn trợ lý là hiện danh sách người trong Slack để chọn.
+
 ### Sửa lỗi
+- Nhắn trợ lý mà không thấy trả lời: câu trả lời từng bị mất khi trợ lý ghi nhớ thêm một điều. Giờ luôn hiện, và hiện ngay trong chat nơi bạn hỏi.
+- Nhờ trợ lý nhắn có @Tên là tag được người đó, viết hoa thường, thiếu dấu hay thiếu [ĐỘI] ở đầu cũng được. Không chắc là ai thì hỏi bạn trước khi gửi.
+- Tắt và bật lại thông báo của một chat có tác dụng thật trên Slack. Không được thì app nói rõ.
+- Ô tick chọn tin gửi kèm cho trợ lý hiện đúng, không còn viền và nền chồng lên nhau.
+- Hai máy của bạn tự nối thẳng với nhau, không còn phụ thuộc Cloudflare.
+- Tạm dừng thông báo thì trợ lý cũng im, và hết giờ là tự bật lại.
 - Trang Trợ lý không còn nhảy lên trên khi có tin mới hoặc khi có việc đang chạy.
 - Lúc mới mở, app vào Slack ngay khi nối xong, không còn đứng thêm tới nửa phút ở màn "Đăng nhập Slack".
 - Trong lúc nối, app ghi "Đang nối với Slack…" thay vì báo chưa đăng nhập.

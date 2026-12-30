@@ -70,9 +70,9 @@ Claude is the most used of these. The others are new and less tested.
 ## Phone and other computers
 
 - **Phone.** The Android app shows jobs, chats and approvals. Pair it with a QR code under *Cài đặt > Máy khác và điện thoại*.
-- **Two computers with the same Slack account** find each other. You compare six digits once, then choose the one that works. The assistant acts only there, whichever computer you sit at. This is new and has not been tried on many setups yet.
+- **Two computers with the same Slack account** find each other. You compare six digits once, then choose the one that works. The assistant acts only there, whichever computer you sit at. They connect straight to each other through [iroh](https://github.com/n0-computer/iroh), or over its public relay when no direct way opens, with nothing to install and end-to-end encrypted. This is new and has not been tried on many setups yet.
 
-Reaching your computer from outside works best with [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed. The contents are encrypted between your devices.
+Reaching your computer from the phone or a browser works best with [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed. The contents are encrypted between your devices.
 
 ## Your data
 

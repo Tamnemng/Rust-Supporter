@@ -422,6 +422,32 @@
   const stops = (list) => el('div.stops', { role: 'status' }, list.map((t) => el('div.stopr', null, el('span.spin', { 'aria-hidden': 'true' }),
     el('span.st', null, el('b', null, t.title || 'Đang xem tin…'), el('span.dim', null, lastStep(t.task) || calm(t.heading))),
     el('button.btn.bad', { type: 'button', 'data-k': 'halt:' + t.task, title: 'Dừng lại, phần đã làm giữ nguyên', onclick: () => halt(t.task) }, '■ Dừng'))));
+  /** "@" in words for the assistant offers the people of Slack, so that the name it gets is the one Slack knows. */
+  function atNames(box, holder) {
+    let hits = [], act = 0, from = 0;
+    // Who is called that comes before whose name only has it somewhere.
+    const rank = (p, q) => { const n = words(p.name).replace(/^(\[[^\]]*\]\s*)+/, ''); return n.startsWith(q) ? 0 : (' ' + n).includes(' ' + q) ? 1 : 2; };
+    const shut = () => { hits = []; holder.replaceChildren(); };
+    const pick = (p) => { box.setRangeText('@' + p.name + ' ', from, box.selectionStart, 'end'); shut(); box.focus(); box.dispatchEvent(new Event('input', { bubbles: true })); };
+    const show = () => holder.replaceChildren(...hits.map((p, i) => el('button', { type: 'button', tabIndex: -1, 'aria-selected': String(i === act), onpointerdown: (e) => { e.preventDefault(); pick(p); } }, el('b', null, p.name), p.real && p.real !== p.name ? el('span', null, p.real) : null)));
+    box.addEventListener('input', () => {
+      const m = /(^|[\s(])@([^\s@]{0,20}(?: [^\s@]{1,20})?)$/.exec(box.value.slice(0, box.selectionStart));
+      if (!m || !sl.K.on) return shut();
+      const q = words(m[2]);
+      from = box.selectionStart - m[2].length - 1; act = 0;
+      hits = [...sl.K.people.values()].filter((p) => !p.gone && !p.bot && words(p.name + ' ' + (p.real || '')).includes(q)).sort((a, b) => rank(a, q) - rank(b, q)).slice(0, 7);
+      show();
+    });
+    box.addEventListener('blur', shut);
+    box.addEventListener('keydown', (e) => {
+      if (!hits.length || e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') act = (act + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length;
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); return pick(hits[act]); }
+      else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); return shut(); }
+      else return;
+      e.preventDefault(); show();
+    });
+  }
   function composer(k, hint, send, more = {}) {
     const box = el('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, value: ui.drafts[k] || '', 'data-k': 'say:' + k });
     const fit = () => grow(box, 220, box.closest('.composer'));
@@ -437,6 +463,7 @@
     const names = el('div.names');
     box.addEventListener('input', () => { ui.drafts[k] = box.value; fit(); more.suggest?.(box, names); });
     box.addEventListener('blur', () => names.replaceChildren());
+    if (/^(assistant|task:|ai:|chat:)/.test(k)) atNames(box, names);
     if (more.paste) box.addEventListener('paste', (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); more.paste(f); } });
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); go(); } });
     requestAnimationFrame(fit);
@@ -859,7 +886,7 @@
   // Parts made below, used by Slack's drawing once they are there.
   const addons = {};
   let hd = null, lk = null, nw = null, bv = null, sp = null, newsBanner = null, placed = '';
-  const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, waiting, talk, flip, clock, day, ago, rich, plain: words, draw: (f) => draw(f), who: personLine, store: vault,
+  const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, atNames, waiting, talk, flip, clock, day, ago, rich, plain: words, draw: (f) => draw(f), who: personLine, store: vault,
     feed: () => feed, huddle: (chat) => hd?.button(chat), parts: () => Object.values(addons), part: (k) => addons[k], look: () => lk, news: () => nw,
     on, claude: () => claudeKit, extra, pane, grow, beside: (id) => sp?.beside('slack/' + encodeURIComponent(id)), windowed: (id) => sp?.win(id ? 'slack/' + encodeURIComponent(id) : 'slack'),
     tabs: () => tabs().map(([k]) => k), status: () => ({ needs: needs().length, update: fresh.update, lost, ready, version: S.settings.version || '' }),
@@ -1155,6 +1182,8 @@
       const k = t.task + ':' + t.rev;
       if (rung.has(k)) continue;
       rung.add(k);
+      // Paused in Slack is paused for the assistant's words too; the number on the icon stays.
+      if (sl.K.status.dnd) continue;
       if (inApp && !first && !t.again && !(document.hasFocus() && !document.hidden)) { window.RSP.told?.({ title: calm(t.heading), body: t.title, to: 'tasks/' + t.task }); continue; }
       if (inApp || first || !document.hidden || t.again || !('Notification' in window) || Notification.permission !== 'granted') continue;
       try {

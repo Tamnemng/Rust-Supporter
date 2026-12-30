@@ -94,6 +94,17 @@ pub async fn fake() -> Fake {
                 heads.lock().unwrap().push(head.to_lowercase());
                 asked.lock().unwrap().push((method.clone(), args.clone()));
                 if method == "chat.postMessage" && mute.load(SeqCst) { return; }
+                // Slack says yes to any form, and keeps only what the present one says.
+                if method == "users.prefs.get" {
+                    let mut own = serde_json::Map::new();
+                    for (_, a) in asked.lock().unwrap().iter().filter(|x| x.0 == "users.prefs.setNotifications" && x.1.contains_key("prefs")) {
+                        let p: Value = serde_json::from_str(&a["prefs"]).unwrap();
+                        own.insert(a["channel_ids"].clone(), json!({"desktop":"everything","muted":p[0]["value"] == "true"}));
+                    }
+                    let b = json!({"ok":true,"prefs":{"muted_channels":"CMUTE","all_notifications_prefs":json!({"channels":own}).to_string()}}).to_string();
+                    let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{b}", b.len()).as_bytes()).await;
+                    return;
+                }
                 if method == "/anh" {
                     use base64::Engine;
                     let b = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==").unwrap();
@@ -406,3 +417,33 @@ async fn slack_look() {
 }
 
 static KEPT: std::sync::OnceLock<crate::phone::Key> = std::sync::OnceLock::new();
+
+#[tokio::test]
+async fn a_name_after_an_at_sign_calls_that_person_however_it_is_written() {
+    let (r, f) = joined("reply").await;
+    let s = &r.app.slack;
+    let to = |chat: &str| crate::slack::Place { chat: chat.into(), user: String::new(), thread: String::new() };
+    let last = || f.of("chat.postMessage").last().unwrap()["text"].clone();
+    for (said, sent) in [("nhờ anh @minh xem", "nhờ anh <@UMINH> xem"), ("@LAN VU, xem giúp", "<@ULAN>, xem giúp"), ("(@vu thi lan)", "(<@ULAN>)"), ("@Hoa Mới ơi", "<@UNEW> ơi"),
+        ("a@minh.vn @media @Lan Vutt", "a@minh.vn @media @Lan Vutt")] {
+        s.send(&to("DLAN"), said, None, "m").await.unwrap();
+        assert_eq!(last(), sent, "{said}");
+    }
+    // A part of a name, when only one person has it. Two are looked for in the chat, and otherwise asked about.
+    assert_eq!(s.tagged(&to("CDEV"), "nhờ @Hoa với @lan nha").await.unwrap(), "nhờ @Hoa Moi với @Lan Vu nha");
+    let e = s.tagged(&to("CDEV"), "nhờ @Mai xem").await.unwrap_err().to_string();
+    assert!(e.contains("\"@Mai\"") && e.contains("đủ tên"), "{e}");
+    assert_eq!(s.tagged(&to("CDEV"), "@channel a@Mai @decorator").await.unwrap(), "@channel a@Mai @decorator");
+}
+
+#[test]
+fn a_chat_s_own_entry_says_whether_it_is_muted() {
+    let p = |own: Value| crate::slack::muted(&json!({"muted_channels":"C1,C2","all_notifications_prefs":own}));
+    let got = p(json!(json!({"channels":{"C1":{"muted":false},"C3":{"muted":true},"C4":{"muted":false,"temp_mute_expiration_ts":99_999_999_999i64},"C5":{"desktop":"nothing"}}}).to_string()));
+    let mut got: Vec<_> = got.into_iter().collect();
+    got.sort();
+    assert_eq!(got, ["C2", "C3", "C4"]);
+    assert!(p(json!({"channels":{"C1":{"muted":"false"}}})).len() == 1);
+    use crate::slack::quiet;
+    assert!(quiet(&json!({"snooze_enabled":true,"snooze_endtime":200}), 100) && !quiet(&json!({"snooze_enabled":true,"snooze_endtime":200}), 201) && quiet(&json!({"snooze_enabled":true}), 1));
+}

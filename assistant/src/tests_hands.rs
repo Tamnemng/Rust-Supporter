@@ -81,7 +81,10 @@ async fn a_session_holds_the_screen_only_while_it_uses_it() {
         // It waits for a Slack message being typed, and that wait is not the run's.
         let typing = r.app.type_slots.acquire().await.unwrap();
         s.send("tools/call", json!({"name":"desktop_observe","arguments":{}})).await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if waits.lock().unwrap().total() >= Duration::from_millis(100) { break; }
+        }
         assert!(log().is_empty() && waits.lock().unwrap().total() >= Duration::from_millis(100));
         drop(typing);
         assert!(s.0.next_line().await.unwrap().unwrap().contains("done"));

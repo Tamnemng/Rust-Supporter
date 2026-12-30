@@ -514,14 +514,29 @@ impl App {
             }
             "mute" => {
                 let (chat, on) = (id(v, "chat", CHAT)?, v["on"] == true);
-                s.call("users.prefs.setNotifications", &[("name", "muted"), ("value", if on { "true" } else { "false" }), ("channel_id", chat)]).await?;
-                {
-                    let mut x = s.state();
-                    if on {
-                        x.muted.insert(chat.into());
-                    } else {
-                        x.muted.remove(chat);
+                let word = if on { "true" } else { "false" };
+                let prefs = json!([{"name":"muted","value":word,"sync":false}]).to_string();
+                // As Slack's own page asks now, then as it did before. Slack may say yes to a form it does not read, so
+                // what counts is what it says afterwards.
+                let new = [("global", "false"), ("channel_ids", chat), ("prefs", prefs.as_str()), ("sync", "true"), ("_x_reason", "prefs-store/setMultiChannelNotificationOverride")];
+                let old = [("name", "muted"), ("value", word), ("channel_id", chat), ("global", "false"), ("sync", "false")];
+                let mut done = false;
+                for form in [&new, &old] {
+                    match s.call("users.prefs.setNotifications", form).await {
+                        Ok(_) => {}
+                        Err(e) if e.is::<crate::slack::Refused>() => continue,
+                        Err(e) => return Err(e),
                     }
+                    let now = crate::slack::muted(&s.call("users.prefs.get", &[]).await?["prefs"]);
+                    done = now.contains(chat) == on;
+                    s.state().muted = now;
+                    if done {
+                        break;
+                    }
+                }
+                if !done {
+                    self.slack_changed();
+                    bail!("Slack chưa nhận việc {} thông báo của chat này", if on { "tắt" } else { "bật lại" });
                 }
                 self.slack_changed();
                 ok
@@ -685,7 +700,10 @@ impl App {
                 } else {
                     s.call("dnd.setSnooze", &[("num_minutes", &n.to_string())]).await?;
                 }
-                s.state().snoozed = n > 0;
+                {
+                    let mut x = s.state();
+                    (x.snoozed, x.snoozed_until) = (n > 0, if n > 0 { crate::sessions::now() as i64 / 1000 + n as i64 * 60 } else { 0 });
+                }
                 self.slack_changed();
                 ok
             }

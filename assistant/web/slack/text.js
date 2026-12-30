@@ -28,12 +28,14 @@ slackView.text = (z) => {
     const s = slackAt(url);
     return el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', onclick: s && K.chats.has(s.chat) ? (e) => { e.preventDefault(); if (s.ts) z.jumpTo(s.chat, s.ts, s.thread); else x.open('slack', s.chat); } : null }, label);
   }
+  /** The emoji names in the words of a link. */
+  const smiled = (t) => el('span', null, t.split(/:([a-z0-9_+'-]+):/).map((p, i) => i % 2 ? icon(p) : p));
   function tag(inside) {
     const cut = inside.indexOf('|'), what = cut < 0 ? inside : inside.slice(0, cut), label = cut < 0 ? '' : bare(inside.slice(cut + 1));
     if (what[0] === '@') { const id = what.slice(1), p = K.people.get(id); return el('button.at' + (id === K.me ? '.me' : ''), { type: 'button', onclick: () => z.person(id) }, '@' + (p?.name || label || id)); }
     if (what[0] === '#') { const id = what.slice(1), c = K.chats.get(id); return el('button.at', { type: 'button', onclick: () => c && x.open('slack', id) }, '#' + (c?.name || label || id)); }
     if (what[0] === '!') { const w = what.slice(1).split('^')[0]; return el('span.at' + (['channel', 'here', 'everyone'].includes(w) ? '.me' : ''), null, label || '@' + w); }
-    return web(bare(what), label || bare(what).replace(/^mailto:/, ''));
+    return web(bare(what), label ? smiled(label) : bare(what).replace(/^mailto:/, ''));
   }
   function inline(s) {
     const re = /<([^<>\n]+)>|`([^`\n]+)`|(^|[^\p{L}\p{N}*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\p{L}\p{N}*])|(^|[^\p{L}\p{N}_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\p{L}\p{N}_])|(^|[^\p{L}\p{N}~])~(?!\s)([^~\n]+?)(?<!\s)~(?![\p{L}\p{N}~])|:([a-z0-9_+'-]+(?:::skin-tone-\d)?):/gu;

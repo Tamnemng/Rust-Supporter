@@ -6,6 +6,7 @@
 //! Which one works is a small record {worker, epoch}: the highest epoch wins, ties by device id. A computer that is not
 //! sure of it takes in nothing for the assistant (gate.rs asks `works`), and catches up afterwards what it let pass.
 use crate::{
+    direct::{self, Direct, Fail},
     flow::App,
     log::{brief, note},
     phone::{Key, Phone},
@@ -265,6 +266,10 @@ struct Live {
     lost: i64,
     ms: Option<u64>,
     v: String,
+    /// How the last answer came: "direct", "relay" or "cloud".
+    way: &'static str,
+    /// Why it was not found, for the page.
+    why: String,
 }
 
 #[derive(Default)]
@@ -295,6 +300,7 @@ pub struct Twins {
     allow: Allow,
     http: reqwest::Client,
     finding: tokio::sync::Mutex<()>,
+    direct: Arc<Direct>,
     inner: Mutex<Inner>,
 }
 
@@ -406,6 +412,7 @@ pub fn start(app: &Arc<App>, s: Setup) -> Result<Arc<Twins>> {
         allow: s.allow,
         http: reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build()?,
         finding: Default::default(),
+        direct: Arc::new(Direct::new(s.allow.direct)),
         inner: Mutex::new(Inner { kept, me, name, since: "12h".into(), ..Default::default() }),
     });
     let mut all = lock(&ALL);
@@ -431,6 +438,8 @@ impl Twins {
     }
 
     fn save(&self, kept: &Kept) -> Result<()> {
+        // A computer that was let go is cut off at once on the direct way.
+        self.direct.gate(&ids(kept, self.allow));
         (self.vault.write)(Some(&serde_json::to_string(kept)?))
     }
 
@@ -458,18 +467,48 @@ impl Twins {
             return Ok((code.key, h));
         }
         if ms() - tried < 30_000 {
-            bail!(Gone(format!("chưa tìm thấy máy {}", p.name)));
+            let why = self.inner().live.get(id).map(|l| l.why.clone()).filter(|w| !w.is_empty());
+            bail!(Gone(why.unwrap_or_else(|| format!("chưa tìm thấy máy {}", p.name))));
         }
         self.inner().live.entry(id.into()).or_default().tried = ms();
-        let h = remote::reach(&code, self.allow).await.map_err(|e| anyhow!(Gone(e.to_string())))?;
-        self.inner().live.entry(id.into()).or_default().home = Some(h.clone());
+        let got = remote::reach(&code, self.allow).await;
+        let mut i = self.inner();
+        let l = i.live.entry(id.into()).or_default();
+        let h = match got {
+            Ok(h) => h,
+            Err(e) => {
+                l.why = e.to_string();
+                bail!(Gone(l.why.clone()));
+            }
+        };
+        (l.home, l.why) = (Some(h.clone()), String::new());
         Ok((code.key, h))
     }
 
-    /// One sealed question to a paired computer's page. Never sent twice.
+    /// One sealed question to a paired computer's page. Never sent twice: the tunnel is tried only when the direct
+    /// way surely did not get there.
     async fn ask(&self, id: &str, what: &str, v: &Value, wait: Duration) -> Result<Value> {
+        let began = Instant::now();
+        let p = self.peer(id).ok_or_else(|| anyhow!(Gone("máy này không còn trong nhóm".into())))?;
+        let code = Code::parse(&p.code, self.allow)?;
+        let body = code.key.lock(&format!("{UP}/{what}"), v)?;
+        let path = format!("/{}/{what}", door(&code.key));
+        match self.direct.post(id, direct::id_of(&code.key), &path, body, wait).await {
+            Ok((status, got, way)) => {
+                let r = reply(&code.key, what, status, &got);
+                if r.is_ok() {
+                    self.inner().live.entry(id.into()).or_default().way = way;
+                }
+                return r;
+            }
+            Err(Fail::After(e)) => return Err(e),
+            Err(Fail::Before) => {}
+        }
         let (key, home) = self.reach(id).await?;
-        let r = call(&self.http, &home, &key, what, v, wait).await;
+        let r = call(&self.http, &home, &key, what, v, wait.saturating_sub(began.elapsed())).await;
+        if r.is_ok() {
+            self.inner().live.entry(id.into()).or_default().way = "cloud";
+        }
         if r.as_ref().is_err_and(|e| e.downcast_ref::<Gone>().is_some())
             && let Some(l) = self.inner().live.get_mut(id)
         {
@@ -477,6 +516,23 @@ impl Twins {
         }
         r
     }
+}
+
+/// The direct-way identity of each paired computer, from its code.
+fn ids(kept: &Kept, allow: Allow) -> Vec<(String, iroh::EndpointId)> {
+    kept.peers.iter().filter_map(|p| Some((p.id.clone(), direct::id_of(&Code::parse(&p.code, allow).ok()?.key)))).collect()
+}
+
+/// Keeps the direct way in step with the paired computers and the web key.
+pub async fn keep_direct(app: &Arc<App>) {
+    let Some(t) = of(app) else { return };
+    let peers = ids(&t.inner().kept, t.allow);
+    t.direct.keep(app, &peers).await;
+}
+
+#[cfg(test)]
+pub fn direct_of(app: &App) -> Option<Arc<Direct>> {
+    of(app).map(|t| t.direct.clone())
 }
 
 // ---- the relay and the other pages ----
@@ -573,15 +629,22 @@ async fn call(http: &reqwest::Client, home: &str, key: &Key, what: &str, v: &Val
         Err(e) if e.is_timeout() => bail!("trả lời chậm quá"),
         Err(_) => bail!("mất nối giữa chừng"),
     };
-    // The page is not there, or the key is not the one any more: nothing was done.
-    if matches!(r.status().as_u16(), 403 | 404 | 530) {
+    let status = r.status().as_u16();
+    let got = if r.status().is_success() { read(r, 16_000_000).await? } else { vec![] };
+    reply(key, what, status, &got)
+}
+
+/// The other page's answer, by either way. 403, 404 and 530: the page is not there or the key is not the one any more,
+/// so nothing was done there.
+fn reply(key: &Key, what: &str, status: u16, body: &[u8]) -> Result<Value> {
+    if matches!(status, 403 | 404 | 530) {
         bail!(Gone("địa chỉ cũ không còn dùng được".into()));
     }
-    if !r.status().is_success() {
-        bail!("báo lỗi {}", r.status().as_u16());
+    if !(200..300).contains(&status) {
+        bail!("báo lỗi {status}");
     }
-    let text = String::from_utf8(read(r, 16_000_000).await?).map_err(|_| anyhow!("trả lời không đọc được"))?;
-    key.unlock(&format!("{DOWN}/{what}"), &text)
+    let text = std::str::from_utf8(body).map_err(|_| anyhow!("trả lời không đọc được"))?;
+    key.unlock(&format!("{DOWN}/{what}"), text)
 }
 
 // ---- the record ----
@@ -1105,6 +1168,10 @@ async fn pings(app: &App, t: &Twins, force: bool) {
 /// One round: announce, read the relay, ask the others, and settle whether this computer works.
 pub async fn tick(app: &Arc<App>, force: bool) -> Result<()> {
     let Some(t) = of(app) else { return Ok(()) };
+    if force {
+        t.direct.retry_now();
+    }
+    keep_direct(app).await;
     let at = ms();
     {
         let mut i = t.inner();
@@ -1178,7 +1245,7 @@ fn view(app: &App, t: &Twins) -> Value {
     let peers: Vec<Value> = i.kept.peers.iter().map(|p| {
         let l = i.live.get(&p.id).cloned().unwrap_or_default();
         let on = l.seen > 0 && at - l.seen < 180_000;
-        json!({"id":p.id,"name":p.name,"v":l.v,"on":on,"ms":if on { l.ms } else { None },"seen":(l.seen > 0).then_some(l.seen),"lost":(l.lost > 0).then_some(l.lost),"worker":worker.as_deref() == Some(p.id.as_str())})
+        json!({"id":p.id,"name":p.name,"v":l.v,"on":on,"ms":if on { l.ms } else { None },"way":(on && !l.way.is_empty()).then_some(l.way),"seen":(l.seen > 0).then_some(l.seen),"lost":(l.lost > 0).then_some(l.lost),"worker":worker.as_deref() == Some(p.id.as_str())})
     }).collect();
     let mut strangers: Vec<(&String, &Stranger)> = i.strangers.iter().collect();
     strangers.sort_by_key(|x| -x.1.at);
@@ -1189,6 +1256,7 @@ fn view(app: &App, t: &Twins) -> Value {
         "works":works(&db),"peers":peers,"strangers":strangers,"pair":pair,"slack":known,
         "worker":worker,"epoch":r.as_ref().map_or(0, |r| r.e),"from":r.as_ref().map_or(0, |r| r.from),
         "sure":i.round && at - i.sure < OFFLINE,"left":db.on("twin_left").unwrap_or(false),"word":i.word,
+        "open":app.host.up() || t.direct.online(),
     })
 }
 
@@ -1511,7 +1579,7 @@ fn info(t: &Twins, r: &Rec, off: bool) -> Value {
     let here = r.w == i.me;
     let name = if here { i.name.clone() } else { i.kept.peers.iter().find(|p| p.id == r.w).map_or_else(|| "máy khác".into(), |p| p.name.clone()) };
     let seen = i.live.get(&r.w).map(|l| l.seen).filter(|s| *s > 0);
-    let at = if off { format!("Máy làm việc {name} đang tắt") } else { format!("Đang làm trên: {name}") };
+    let at = if off { format!("Chưa nối được với máy làm việc {name}") } else { format!("Đang làm trên: {name}") };
     json!({"here":here,"name":name,"at":at,"off":off,"seen":seen})
 }
 
@@ -1563,7 +1631,7 @@ pub async fn state(app: &App, v: &Value) -> Result<Value> {
     tokio::pin!(local);
     let quick = |slack: Option<Value>, off: bool| {
         let known = t.inner().claude.clone();
-        let claude = if off && known.is_null() { json!({"state":"away","why":format!("Máy làm việc {} đang tắt", t.name_of(&r.w))}) } else { known };
+        let claude = if off && known.is_null() { json!({"state":"away","why":format!("Chưa nối được với máy làm việc {}", t.name_of(&r.w))}) } else { known };
         json!({"now":now(),"feed":[],"last":page,"parts":{},"slack":slack,"claude":claude,"twin":info(&t, &r, off)})
     };
     let got = tokio::select! {

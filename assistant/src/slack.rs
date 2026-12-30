@@ -157,6 +157,8 @@ pub struct State {
     pub(crate) threads_at: Option<Instant>,
     pub(crate) away: bool,
     pub(crate) snoozed: bool,
+    /// When that ends, in seconds; 0 is not known.
+    pub(crate) snoozed_until: i64,
     me_at: Option<Instant>,
     icon: Option<String>,
     /// Who is on, of those the page asked about; and who is in quiet hours, with when that was asked.
@@ -221,9 +223,15 @@ fn stamp(x: &str) -> bool {
     x.split_once('.').is_some_and(|(a, b)| (1..=12).contains(&a.len()) && b.len() == 6 && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()))
 }
 
+/// When the pause that holds now ends, in seconds, or 0 when that is not known.
+fn quiet_until(d: &Value, at: i64) -> i64 {
+    let key = if d["snooze_enabled"] == true { "snooze_endtime" } else { "next_dnd_end_ts" };
+    d[key].as_i64().filter(|t| *t > at).unwrap_or(0)
+}
+
 /// Whether Slack's "do not disturb" holds at this second.
 pub(crate) fn quiet(d: &Value, at: i64) -> bool {
-    d["snooze_enabled"] == true || d["dnd_enabled"] == true && d["next_dnd_start_ts"].as_i64().is_some_and(|a| a <= at) && d["next_dnd_end_ts"].as_i64().is_some_and(|b| at < b)
+    d["snooze_enabled"] == true && d["snooze_endtime"].as_i64().is_none_or(|t| t == 0 || at < t) || d["dnd_enabled"] == true && d["next_dnd_start_ts"].as_i64().is_some_and(|a| a <= at) && d["next_dnd_end_ts"].as_i64().is_some_and(|b| at < b)
 }
 
 /// Puts `to` for every `at` that stands as a word of its own.
@@ -236,6 +244,38 @@ fn whole(words: &str, at: &str, to: &str) -> String {
         rest = after;
     }
     done + rest
+}
+
+/// A name without the "[TEAM]" in front of it.
+fn bare(name: &str) -> &str {
+    let mut n = name.trim();
+    while let Some((_, after)) = n.strip_prefix('[').and_then(|x| x.split_once(']')) {
+        n = after.trim_start();
+    }
+    n
+}
+
+/// How many bytes of `words` this name takes at their start, when they begin with it as whole words.
+fn begins(words: &str, name: &str, accents: bool) -> Option<usize> {
+    let fold = |c: char| -> String {
+        let low = c.to_lowercase().collect::<String>();
+        if c.is_whitespace() { " ".into() } else if accents { low } else { crate::flow::plain(&low) }
+    };
+    // Written with separate accent marks, a name is compared by its letters alone in the second round.
+    let mark = |c: &char| accents || !('\u{300}'..='\u{36f}').contains(c);
+    let (want, mut end) = (name.chars().filter(mark), 0);
+    let mut have = words.char_indices().filter(|(_, c)| mark(c));
+    for w in want {
+        let (i, h) = have.next()?;
+        if fold(w) != fold(h) {
+            return None;
+        }
+        end = i + h.len_utf8();
+        while !accents && words[end..].chars().next().is_some_and(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
+            end += words[end..].chars().next().map_or(0, char::len_utf8);
+        }
+    }
+    (end > 0 && !words[end..].starts_with(|c: char| c.is_alphanumeric())).then_some(end)
 }
 
 fn slack_host(url: &reqwest::Url) -> bool {
@@ -493,6 +533,48 @@ impl Slack {
         Ok(id)
     }
 
+    /// The words with every "@Name" as Slack knows that person, before anything is sent. A name that may be several people
+    /// is looked for among those in the chat; when it is still not certain the owner is asked, rather than sending bare text.
+    pub async fn tagged(&self, to: &Place, words: &str) -> Result<String> {
+        let (mut done, mut rest) = (String::new(), words);
+        let mut inside: Option<Vec<String>> = None;
+        while let Some((before, after)) = rest.split_once('@') {
+            done += before;
+            done.push('@');
+            rest = after;
+            if before.ends_with(|c: char| c.is_alphanumeric()) {
+                continue;
+            }
+            let mut who = self.state().unsure(after);
+            if who.is_empty() {
+                continue;
+            }
+            if who.len() > 1 && !to.chat.is_empty() {
+                if inside.is_none() {
+                    let got = self.pages(&self.way(), "conversations.members", &[("channel", &to.chat), ("limit", "500")], "members").await.unwrap_or_default();
+                    inside = Some(got.iter().filter_map(|x| x.as_str().map(Into::into)).collect());
+                }
+                let here: Vec<_> = who.iter().filter(|x| inside.iter().flatten().any(|i| *i == x.0)).cloned().collect();
+                if !here.is_empty() {
+                    who = here;
+                }
+            }
+            let word: String = after.chars().take_while(|c| c.is_alphanumeric()).collect();
+            match &who[..] {
+                [(id, name)] if self.state().meant(name).is_some_and(|m| m.0 == *id) => {
+                    done += name;
+                    rest = &after[word.len()..];
+                }
+                _ => {
+                    who.sort_by(|a, b| a.1.cmp(&b.1));
+                    let names: Vec<_> = who.iter().take(6).map(|x| x.1.as_str()).collect();
+                    bail!("chưa gửi, vì chưa rõ \"@{word}\" là ai: {}. Bạn cho tôi đủ tên nhé", names.join(", "));
+                }
+            }
+        }
+        Ok(done + rest)
+    }
+
     /// Sends once. An error that is `Pressed` means nobody knows whether Slack took it.
     pub async fn send(&self, to: &Place, words: &str, file: Option<&Path>, mark: &str) -> Result<String> {
         let chat = if to.chat.is_empty() { self.open(&to.user).await? } else { to.chat.clone() };
@@ -579,7 +661,8 @@ impl Slack {
                 x.away = p["manual_away"].as_bool().unwrap_or(p["presence"] == "away");
             }
             if let Ok(d) = d {
-                x.snoozed = quiet(&d, now() as i64 / 1000);
+                let at = now() as i64 / 1000;
+                (x.snoozed, x.snoozed_until) = (quiet(&d, at), quiet_until(&d, at));
             }
             x.me_at = Some(Instant::now());
         };
@@ -713,8 +796,16 @@ impl Person {
 /// Chats the owner silenced. Slack keeps them in one of two places.
 pub(crate) fn muted(prefs: &Value) -> HashSet<String> {
     let mut all: HashSet<String> = text(prefs, "muted_channels").split(',').filter(|x| !x.is_empty()).map(Into::into).collect();
-    if let Ok(v) = serde_json::from_str::<Value>(text(prefs, "all_notifications_prefs")) {
-        all.extend(v["channels"].as_object().into_iter().flatten().filter(|x| x.1["muted"] == true).map(|x| x.0.clone()));
+    let new = &prefs["all_notifications_prefs"];
+    let new = if new.is_object() { new.clone() } else { serde_json::from_str::<Value>(new.as_str().unwrap_or("")).unwrap_or_default() };
+    // What the chat's own entry says counts, also when the older list still names it.
+    for (id, x) in new["channels"].as_object().into_iter().flatten() {
+        let on = x["muted"] == true || x["muted"] == "true" || x["temp_mute_expiration_ts"].as_i64().is_some_and(|t| t > now() as i64 / 1000);
+        if on {
+            all.insert(id.clone());
+        } else if !x["muted"].is_null() {
+            all.remove(id);
+        }
     }
     all
 }
@@ -802,7 +893,55 @@ impl State {
             }
             out = done + rest;
         }
-        out
+        // As people write it: "@huy hồ" and "@Huy Ho" are "[DEV] Huy Hồ".
+        let (mut done, mut rest) = (String::new(), out.as_str());
+        while let Some((before, after)) = rest.split_once('@') {
+            done += before;
+            let hit = if before.ends_with(|c: char| c.is_alphanumeric() || c == '<') { None } else { self.meant(after) };
+            match hit {
+                Some((id, n)) => { done += &format!("<@{id}>"); rest = &after[n..]; }
+                None => { done.push('@'); rest = after; }
+            }
+        }
+        done + rest
+    }
+
+    /// The one person whose full name these words begin with, whatever the case, the accents and the "[TEAM]" in front,
+    /// and how many bytes the name takes. The longest name counts; two people with it are nobody.
+    fn meant(&self, words: &str) -> Option<(String, usize)> {
+        for accents in [true, false] {
+            let mut best: Vec<(&str, usize)> = vec![];
+            for (id, p) in self.people.iter().filter(|(_, p)| !p.gone) {
+                let long = [p.name.as_str(), p.real.as_str()].into_iter().flat_map(|n| [n, bare(n)]).filter(|n| n.chars().count() > 1).filter_map(|n| begins(words, n, accents)).max();
+                let Some(n) = long else { continue };
+                if best.first().is_some_and(|b| b.1 < n) { best.clear(); }
+                if best.first().is_none_or(|b| b.1 == n) { best.push((id, n)); }
+            }
+            match best[..] {
+                [] => {}
+                [(id, n)] => return Some((id.into(), n)),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// The people a single word after "@" may stand for, by a part of their name. None when it needs no question: it is
+    /// a full name, a group, everybody, or no name at all.
+    fn unsure(&self, after: &str) -> Vec<(String, String)> {
+        let word: String = after.chars().take_while(|c| c.is_alphanumeric()).collect();
+        let next = after[word.len()..].chars().next();
+        if word.chars().count() < 2 || next.is_some_and(|c| "._-/(".contains(c)) && after[word.len()..].chars().nth(1).is_some_and(char::is_alphanumeric)
+            || matches!(word.as_str(), "channel" | "here" | "everyone") || self.meant(after).is_some() {
+            return vec![];
+        }
+        let find = |accents: bool| -> Vec<(String, String)> {
+            let same = |w: &str| begins(w, &word, accents) == Some(w.len());
+            self.people.iter().filter(|(_, p)| !p.gone && !p.bot && [&p.name, &p.real].iter().any(|n| bare(n).split(|c: char| !c.is_alphanumeric()).any(same)))
+                .map(|(id, p)| (id.clone(), p.name.clone())).collect()
+        };
+        let exact = find(true);
+        if exact.is_empty() { find(false) } else { exact }
     }
 
     /// The owner's words from the page: as `written`, and a user group by its handle. A mention of everyone in the
@@ -1097,7 +1236,7 @@ impl State {
         let me = self.people.get(&self.me).cloned().unwrap_or_default();
         json!({"on":self.on,"why":self.why,"me":self.me,"team":self.team,"seq":self.seq,"chats":chats,
             "people":self.people.iter().map(|(id, p)| json!([id, p.name, p.real, p.bot, p.gone])).collect::<Vec<_>>(),
-            "sections":self.sections,"me_status":{"text":me.text,"emoji":me.emoji,"away":self.away,"dnd":self.snoozed},"unread_threads":self.threads_unread,"threads_new":self.threads_new,"icon":self.icon.clone().unwrap_or_default()})
+            "sections":self.sections,"me_status":{"text":me.text,"emoji":me.emoji,"away":self.away,"dnd":self.snoozed && (self.snoozed_until == 0 || self.snoozed_until > now() as i64 / 1000),"dnd_until":self.snoozed_until},"unread_threads":self.threads_unread,"threads_new":self.threads_new,"icon":self.icon.clone().unwrap_or_default()})
     }
 
     /// Whether Slack would ring for it. `follows` is about the thread it is in.
@@ -1402,7 +1541,12 @@ impl App {
                 s.tell(json!({"type":"chats"}));
             }
             "dnd_updated" => {
-                s.state().snoozed = quiet(&v["dnd_status"], now() as i64 / 1000);
+                let at = now() as i64 / 1000;
+                let (on, until) = (quiet(&v["dnd_status"], at), quiet_until(&v["dnd_status"], at));
+                {
+                    let mut x = s.state();
+                    (x.snoozed, x.snoozed_until) = (on, until);
+                }
                 s.tell(json!({"type":"chats"}));
             }
             "dnd_updated_user" => {
