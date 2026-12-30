@@ -5,6 +5,21 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 ## Bản tới
 
 ### Mới
+- Icon Trợ lý mở một trang chat riêng, đặt được cạnh Slack.
+- Bong bóng cho thấy trợ lý đang làm gì, vừa xong gì, việc nào chờ bạn.
+- Nút Dừng ở mọi việc đang chạy. Phần đã làm giữ nguyên, nhắn tiếp là làm tiếp.
+- Ô nhắn có hai tab "Slack" và "Trợ lý" (Ctrl+J).
+- Mở nhiều chat cạnh nhau: Ctrl+bấm vào chat, kéo chat sang phải, hoặc Ctrl+\.
+- Mở thêm cửa sổ RSP: Ctrl+Shift+N, hoặc "Mở cửa sổ riêng" ở menu của chat.
+
+### Sửa lỗi
+- Đang gõ thì tin nhắn không bị kéo lên nữa.
+- Trợ lý nhắn Slack hoàn toàn không dùng chuột, bàn phím hay app Slack. Mất nối thì tin chờ rồi tự gửi.
+- Trợ lý tìm được mọi nhóm bạn đang ở trong Slack, không gửi nhầm sang nhóm có tên gần giống.
+
+## 0.10.2
+
+### Mới
 - Slack được làm lại giống app máy tính, nhanh hơn. Tự chọn mục nào hiện ở thanh trái.
 - Bảng việc: nhiều việc chạy cùng lúc, tới 6 việc. Việc chờ người khác trả lời thì ngủ, có tin là làm tiếp.
 - Mở Excel, Word, PDF, 3D, HTML, ảnh và video ngay trong app.

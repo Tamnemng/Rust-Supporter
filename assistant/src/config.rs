@@ -40,6 +40,8 @@ pub struct Config {
     /// Questions about code or how something works are answered from the code in every private chat, also where
     /// answering by itself is off.
     pub answer_questions: bool,
+    /// Without Slack in RSP: type answers into the Slack app with the keyboard. Off, they wait until Slack is connected.
+    pub type_into_slack: bool,
     /// In "Giao 100%": somebody who was asked is reminded after this many hours, on workdays. 0 for never.
     pub nudge_hours: i64,
     /// A conversation with no new message for this long is over.
@@ -72,6 +74,7 @@ impl Default for Config {
             max_triage_per_day: 500,
             max_auto_per_chat: 30,
             answer_questions: false,
+            type_into_slack: false,
             nudge_hours: 4,
             idle_end_minutes: 60,
             max_budget_usd: 3.0,

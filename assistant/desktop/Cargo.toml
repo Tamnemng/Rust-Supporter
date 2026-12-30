@@ -1,6 +1,6 @@
 [package]
 name = "rsp"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2024"
 rust-version = "1.89"
 description = "RSP: Slack, your tasks and an assistant that works on this computer, in one window"

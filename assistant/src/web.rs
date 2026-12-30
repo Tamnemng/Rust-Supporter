@@ -32,7 +32,7 @@ const BODY: usize = 400_000;
 /// A file saved from the page "Code", sealed.
 const SAVE: usize = 6_000_000;
 /// What a browser may ask for. The rest belongs to the phone's own housekeeping.
-const ORDERS: [&str; 32] = ["action", "text", "send", "cancel", "prompt", "new_session", "stop_session", "watch", "auto", "auto_thread", "auto_all", "auto_off", "autopilot", "full",
+const ORDERS: [&str; 33] = ["action", "halt", "text", "send", "cancel", "prompt", "new_session", "stop_session", "watch", "auto", "auto_thread", "auto_all", "auto_off", "autopilot", "full",
     "status", "event_save", "event_drop", "event_done", "helper_save", "helper_drop", "memory_save", "memory_drop", "memory_keep",
     "repo", "repo_add", "repo_drop", "person_save", "person_drop", "lore_save", "lore_drop", "lore_on", "screen"];
 
@@ -107,12 +107,12 @@ pub fn link(base: &str, key: &Key) -> String {
 /// by its sum, and Chime's own hosts are the only ones it may talk to besides this computer. "Code" is a page in a frame.
 static PAGE: LazyLock<(String, String)> = LazyLock::new(|| {
     let sum = |x: &[u8]| STANDARD.encode(Sha256::digest(x));
-    let css = [include_str!("../web/app.css"), include_str!("../web/slack.css"), include_str!("../web/huddle.css"), include_str!("../web/look.css"), include_str!("../web/bubble.css"), include_str!("../web/news.css"), include_str!("../web/skills.css"), include_str!("../web/brains.css"), include_str!("../web/suggest.css"), include_str!("../web/jobs.css"), include_str!("../web/aide.css"), include_str!("../web/devices.css"), include_str!("../web/twins.css")].join("\n").replace('\r', "");
+    let css = [include_str!("../web/app.css"), include_str!("../web/slack.css"), include_str!("../web/huddle.css"), include_str!("../web/look.css"), include_str!("../web/bubble.css"), include_str!("../web/split.css"), include_str!("../web/news.css"), include_str!("../web/skills.css"), include_str!("../web/brains.css"), include_str!("../web/suggest.css"), include_str!("../web/jobs.css"), include_str!("../web/aide.css"), include_str!("../web/devices.css"), include_str!("../web/twins.css")].join("\n").replace('\r', "");
     let js = [
         include_str!("../web/slack/data.js"), include_str!("../web/slack/text.js"), include_str!("../web/slack/side.js"), include_str!("../web/slack/talk.js"),
-        include_str!("../web/slack/write.js"), include_str!("../web/slack/views.js"), include_str!("../web/slack.js"), include_str!("../web/huddle.js"), include_str!("../web/look.js"), include_str!("../web/bubble.js"), include_str!("../web/news.js"), include_str!("../web/skills.js"), include_str!("../web/brains.js"), include_str!("../web/suggest.js"), include_str!("../web/jobs.js"), include_str!("../web/aide.js"), include_str!("../web/devices.js"), include_str!("../web/twins.js"), include_str!("../web/app.js"),
+        include_str!("../web/slack/write.js"), include_str!("../web/slack/views.js"), include_str!("../web/slack.js"), include_str!("../web/split.js"), include_str!("../web/huddle.js"), include_str!("../web/look.js"), include_str!("../web/bubble.js"), include_str!("../web/news.js"), include_str!("../web/skills.js"), include_str!("../web/brains.js"), include_str!("../web/suggest.js"), include_str!("../web/jobs.js"), include_str!("../web/aide.js"), include_str!("../web/devices.js"), include_str!("../web/twins.js"), include_str!("../web/app.js"),
     ].join("\n").replace('\r', "").replace("{{chime}}", &format!("sha256-{}", sum(include_bytes!("../web/vendor/chime.js"))));
-    let rule = format!("default-src 'none'; script-src 'sha256-{}' 'self'; style-src 'sha256-{}'; connect-src 'self' wss://*.chime.aws https://*.chime.aws; worker-src blob:; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", sum(js.as_bytes()), sum(css.as_bytes()));
+    let rule = format!("default-src 'none'; script-src 'sha256-{}' 'self'; style-src 'sha256-{}'; connect-src 'self' wss://*.chime.aws https://*.chime.aws; worker-src blob:; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", sum(js.as_bytes()), sum(css.as_bytes()));
     (include_str!("../web/index.html").replace("{{css}}", &css).replace("{{js}}", &js), rule)
 });
 

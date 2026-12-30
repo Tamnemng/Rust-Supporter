@@ -108,6 +108,8 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(out)
 }
 
+const TYPING: &str = "Tôi đang gõ dở câu trả lời vào Slack, vài giây nữa bạn bấm lại nhé.";
+
 impl App {
     /// A panic elsewhere must not lock everyone out of the database.
     pub fn db(&self) -> MutexGuard<'_, Db> {
@@ -430,6 +432,7 @@ impl App {
                 self.db().save_session(&sid, "", &cwd.to_string_lossy(), &name)?;
                 self.prompt_session(&sid, &text).await
             }
+            Some("halt") => self.halt(v["task"].as_i64()).await,
             Some("stop_session") => {
                 let sid = s(&v, "sid");
                 if self.sessions.stop(&sid) || self.sessions.stop(&look_key(&sid)) { Ok(()) } else { self.session_says(&sid, "note", "Phiên này không chạy từ điện thoại nên không dừng được.").await }
@@ -857,11 +860,14 @@ impl App {
         }
         let sent = match direct {
             Some(r) => r,
+            None if self.slack.on() && !begun => bail!("Slack không có chat nào tên \"{chat}\", hoặc có nhiều hơn một. Bạn cho tôi đúng tên nhé"),
+            // The mouse and keyboard are the owner's: a message waits for Slack rather than being typed.
+            None if begun || !self.cfg.type_into_slack => bail!(Later("RSP đang mất nối với Slack")),
             None => {
                 let _slot = self.type_slots.acquire().await?;
                 let ready = self.ready.clone();
                 tokio::task::spawn_blocking(move || ready()).await??;
-                if !begun && !begin()? {
+                if !begin()? {
                     bail!(GONE);
                 }
                 self.db().sign(&crate::store::typed_key(&chat, text), how)?;
@@ -938,7 +944,7 @@ impl App {
             }
         }
         let ready = self.ready.clone();
-        if !self.slack.on() && let Err(e) = tokio::task::spawn_blocking(move || ready()).await? {
+        if !self.slack.on() && self.cfg.type_into_slack && let Err(e) = tokio::task::spawn_blocking(move || ready()).await? {
             return self.waits(&e).await;
         }
         loop {
@@ -1129,6 +1135,10 @@ impl App {
     }
 
     async fn on_owner(self: Arc<Self>, text: String, task: Option<i64>) -> Result<()> {
+        // Typed instead of tapped. With nothing running it is an instruction like any other.
+        if matches!(text.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "dừng" | "dừng lại" | "dừng đi" | "stop") && !self.running(task)?.is_empty() {
+            return self.halt(task).await;
+        }
         if matches!(text.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "huỷ gửi" | "hủy gửi" | "đừng gửi" | "đừng gửi nữa" | "thôi đừng gửi" | "khoan gửi") {
             let held = task.is_none_or(|id| self.db().on(&format!("unsent:{id}")).unwrap_or(false));
             if let Some(id) = task {
@@ -1311,14 +1321,23 @@ impl App {
 
     /// The chat meant by this name: exactly that one, or the only one with these words in its name.
     pub fn chat_named(&self, name: &str) -> Result<Option<String>> {
-        let all = self.db().chats()?;
+        let known = self.db().chats()?;
+        let more = self.slack.names("").into_iter().filter(|c| !known.contains(c)).collect::<Vec<_>>();
         let key = |x: &str| format!(" {} ", plain(x).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
         let want = key(name);
-        if want.trim().is_empty() || all.iter().any(|c| c == name) {
-            return Ok(all.into_iter().find(|c| c == name));
+        let all = || known.iter().chain(&more).filter(|c| *c != OWNER);
+        if want.trim().is_empty() || known.iter().any(|c| c == name) {
+            return Ok(known.iter().find(|c| *c == name).cloned());
         }
-        let mut hits = all.into_iter().filter(|c| c != OWNER && key(c).contains(&want));
-        Ok(hits.next().filter(|_| hits.next().is_none()))
+        // "dev-app" and "#dev_app" are dev_app, not the longer dept_dev_app.
+        // Where Slack's own list is at hand, part of a channel's name is a guess, and a guess goes to the wrong group.
+        let channel = |c: &str| !c.contains(char::is_whitespace) && c.to_lowercase() == c;
+        let one = |mut hits: Vec<&String>| if hits.len() == 1 { hits.pop().cloned() } else { None };
+        Ok(all().find(|c| *c == name.trim_start_matches('#')).cloned()
+            .or_else(|| one(all().filter(|c| key(c) == want).collect()))
+            .or_else(|| one(known.iter().filter(|c| *c != OWNER && key(c).contains(&want)).collect()).filter(|c| !self.slack.on() || !channel(c)))
+            .or_else(|| one(more.iter().filter(|c| key(c).contains(&want)).collect()).filter(|c| !channel(c)))
+            .or_else(|| self.slack.person_named(name)))
     }
 
     /// A file, another chat than the one that asked, or somebody the owner did not name, is seen on the card first.
@@ -1360,7 +1379,7 @@ impl App {
 
     pub fn address(&self, t: &Task) -> Result<To> {
         let thread = threaded(t).then(|| (t.link.clone(), t.quote.clone()));
-        let channel = t.target != t.channel && !self.db().is_direct(&t.target)?;
+        let channel = t.target != t.channel && !self.db().is_direct(&t.target)? && self.slack.person_named(&t.target).is_none();
         Ok(To { name: t.target.clone(), thread, channel, file: (!t.file.is_empty()).then(|| t.file.clone().into()) })
     }
 
@@ -2364,31 +2383,68 @@ impl App {
         Ok(())
     }
 
+    /// This task when it is being worked on, or everything the owner asked for in the conversation that is.
+    fn running(&self, task: Option<i64>) -> Result<Vec<Task>> {
+        let db = self.db();
+        let busy = |t: &Task| matches!(t.status.as_str(), "triaging" | "fixing");
+        Ok(match task {
+            Some(id) => vec![db.get(id)?],
+            None => db.open_tasks()?.into_iter().filter(|t| t.channel == OWNER).collect(),
+        }.into_iter().filter(busy).collect())
+    }
+
+    /// The owner stops what runs, without ending the task: it waits for the next word, and goes on from there.
+    async fn halt(&self, task: Option<i64>) -> Result<()> {
+        for t in self.running(task)? {
+            self.halt_one(t).await?;
+        }
+        Ok(())
+    }
+
+    async fn halt_one(&self, t: Task) -> Result<()> {
+        let id = t.id;
+        if t.status == "fixing" && !self.cut(id)? {
+            return self.say(&t, TYPING).await;
+        }
+        let now = {
+            let db = self.db();
+            for k in ["unsent", "told", "again", "redo", "sending", "auto", "waits", "late"] {
+                db.set_meta(&format!("{k}:{id}"), "0")?;
+            }
+            let Some(now) = db.advance(id, t.rev, &["triaging", "fixing"], "asking")? else { return Ok(()) };
+            db.log(id, "chủ", "dừng", "")?;
+            let title = if now.title.is_empty() { tail(&now.context, 60).replace('\n', " ") } else { now.title.clone() };
+            let now = Task { kind: "question".into(), title, question: "⏸️ Đã dừng. Phần đã làm vẫn giữ nguyên. Nhắn vào việc này để tôi làm tiếp hoặc làm cách khác.".into(), ..now };
+            db.save(&now)?;
+            now
+        };
+        self.not_sent(id, "bạn đã bấm dừng, chưa gửi").await?;
+        self.publish(now).await
+    }
+
+    /// Ends the run of a task. False while an answer is being typed into Slack, which cannot be taken back.
+    fn cut(&self, id: i64) -> Result<bool> {
+        if let Some(stop) = self.ends.lock().unwrap().remove(&id) {
+            let _ = stop.send(());
+            return Ok(true);
+        }
+        // An answer on its way to Slack. While it still waits for the keyboard it can be taken back.
+        let db = self.db();
+        let late = db.meta(&format!("sending:{id}"))?.is_some_and(|x| x.ends_with('!'));
+        if !late {
+            db.set_meta(&format!("unsent:{id}"), "")?;
+        }
+        Ok(!late)
+    }
+
     /// The owner ends a task, also in the middle of a run.
     async fn end(&self, id: i64) -> Result<()> {
         let t = self.db().get(id)?;
         if t.status == "closed" {
             return self.publish(t).await;
         }
-        if t.status == "fixing" {
-            let stop = self.ends.lock().unwrap().remove(&id);
-            match stop {
-                Some(stop) => drop(stop.send(())),
-                None => {
-                    // An answer on its way to Slack. While it still waits for the keyboard it can be taken back.
-                    let late = {
-                        let db = self.db();
-                        let late = db.meta(&format!("sending:{id}"))?.is_some_and(|x| x.ends_with('!'));
-                        if !late {
-                            db.set_meta(&format!("unsent:{id}"), "")?;
-                        }
-                        late
-                    };
-                    if late {
-                        return self.say(&t, "Tôi đang gõ dở câu trả lời vào Slack, vài giây nữa bạn bấm lại nhé.").await;
-                    }
-                }
-            }
+        if t.status == "fixing" && !self.cut(id)? {
+            return self.say(&t, TYPING).await;
         }
         // A proposal turned down. Ending work that is done says nothing.
         if matches!(t.status.as_str(), "waiting" | "asking") && (!t.plan.is_empty() || !t.draft.is_empty()) {
@@ -2614,7 +2670,11 @@ impl App {
             format!("Trên Slack chủ tên là {}. Tin trong nhóm có nhắc tên chủ, hoặc đụng tới việc chủ đang làm (xem commit, việc đang mở, hạn của chủ) mà chủ cần làm hay trả lời gì thì KHÔNG được chọn fyi: chọn fix, reply hoặc question để hỏi chủ. Việc người khác được giao rõ ràng, không liên quan chủ, thì là fyi.\n", self.cfg.called())
         };
         let names = if owner || t.channel != OWNER && !self.db().owner_did(t.id, "dặn")?.is_empty() {
-            let all: Vec<_> = self.db().chats()?.iter().map(|c| entry(c)).collect();
+            let mut all = self.db().chats()?;
+            for c in self.slack.names(&t.context) {
+                if !all.contains(&c) { all.push(c); }
+            }
+            let all: Vec<_> = all.iter().map(|c| entry(c)).collect();
             format!("<ten_hoi_thoai>\n{}\n</ten_hoi_thoai>\n", data(&all.join("\n")))
         } else {
             String::new()
@@ -2699,12 +2759,13 @@ impl App {
         };
         let screen = self.db().screen()?;
         let desktop = if owner && screen {
-            "chủ nhờ thao tác trên máy tính (mở app, bấm, gõ, xem màn hình). plan = từng bước sẽ làm và điểm dừng, ưu tiên bấm nút trên màn hình thay cho phím Enter hoặc Delete. Bước gửi, xoá, thanh toán phải ghi rõ thành một bước riêng."
+            "chủ nhờ thao tác trên máy tính (mở app, bấm, gõ, xem màn hình, ví dụ mở DBeaver tra dữ liệu). Không chắc cách làm trong app đó thì tìm trong <ghi_nho_cua_chu>, vẫn không có thì kind = question và hỏi chủ từng bước bấm ở đâu; chủ chỉ rồi thì làm đúng theo. plan = từng bước sẽ làm và điểm dừng, ưu tiên bấm nút trên màn hình thay cho phím Enter hoặc Delete. Bước gửi, xoá, thanh toán phải ghi rõ thành một bước riêng."
         } else if owner {
             "không chọn kind này: chủ đã tắt điều khiển màn hình. Chủ nhờ thao tác trên máy thì kind = question và nói là điều khiển màn hình đang tắt."
         } else {
             "không được dùng cho tin này."
         };
+        let desktop = if owner && screen { format!("{desktop} Không bao giờ dùng kind này để đọc hay nhắn Slack: Slack nối thẳng với trợ lý, nhắn người hay nhóm nào cũng là reply.") } else { desktop.to_string() };
         let manner = self.manner(&t.channel)?;
         let orders = self.db().owner_did(t.id, "dặn")?;
         let team = self.db().team(&t.helper)?;
@@ -3165,19 +3226,22 @@ impl App {
             data(&t.plan),
             self.memory(t, false, &[&t.plan, &t.context])?
         );
-        let _slot = self.type_slots.acquire().await?;
         // Nothing can be done on a locked screen, and nobody at the computer is to be disturbed.
         let ready = self.ready.clone();
         tokio::task::spawn_blocking(move || ready()).await??;
         let dir = self.data.join("tasks").join(t.id.to_string());
         std::fs::create_dir_all(&dir)?;
         let desk = Desk::open(self, t.id).await?;
-        let way = desk.way()?;
+        // Every step passes through the same gate as a session's, which takes the turn on the screen and keeps Slack's window out.
+        let hands = Hands::open(self, desk.way()?, desk.waits.clone()).await?;
+        let way = hands.config()?;
         // Longer than the work needs, because the owner may take minutes to answer.
         let v = tokio::select! {
             v = self.watch_run(t.id, &prompt, &dir, &[], Mode::Desktop, Duration::from_secs(1800), &way) => v?,
             e = desk.listen() => return Err(e.err().unwrap_or_else(|| anyhow!("không hỏi được điện thoại"))),
+            () = async { hands.serve().await; std::future::pending().await } => unreachable!(),
         };
+        hands.close().await;
         t.summary = s(&v, "summary");
         t.question = s(&v, "question");
         t.report = t.summary.clone();

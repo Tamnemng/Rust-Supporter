@@ -24,7 +24,7 @@ use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::windows::WindowExtWindows,
-    window::{Icon, Window, WindowBuilder},
+    window::{Icon, Window, WindowBuilder, WindowId},
 };
 use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState, menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem}};
 use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
@@ -41,8 +41,29 @@ const SHARE: &str = "Ai có mã này thì điều khiển được trợ lý tr�
 const EVERY: Duration = Duration::from_secs(30 * 60);
 const AGAIN: Duration = Duration::from_secs(10 * 60);
 
+/// A further window: its page knows that notifications, calls and the bubble belong to the first one. Answers reach it too.
+const EXTRA_BRIDGE: &str = "window.RSP={extra:true,ask:(what,v)=>{if(what!=='hello')window.ipc.postMessage(JSON.stringify({...(v||{}),what}))},told(){}};";
+/// How many further windows there may be.
+const WINDOWS: usize = 5;
+
+/// Which page is made.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Main,
+    Pop,
+    Extra(WindowId),
+}
+
+/// A further window. The page goes first when it closes.
+struct Extra {
+    view: WebView,
+    win: Window,
+}
+
 enum Do {
     Show,
+    /// The title of a further window.
+    Named(WindowId, String),
     Quit,
     /// A message of the assistant's page; true when it came from the page beside the bubble.
     Page(bool, Value),
@@ -198,8 +219,11 @@ fn run(view: &WebView, f: &str, v: &Value) {
 }
 
 /// The same to the window's page and to the one beside the bubble.
-fn all(page: &WebView, bub: &Option<Bubble>, f: &str, v: &Value) {
+fn all(page: &WebView, bub: &Option<Bubble>, more: &[Extra], f: &str, v: &Value) {
     run(page, f, v);
+    for x in more {
+        run(&x.view, f, v);
+    }
     if let Some(p) = bub.as_ref().and_then(|b| b.pop.as_ref()) {
         run(&p.view, f, v);
     }
@@ -245,10 +269,11 @@ fn again(state: &State, look: &mpsc::Sender<()>) {
 
 /// The assistant's page, in the window or beside the bubble. Nothing but that page and the questions of this app is
 /// ever shown there. On a computer that controls another one, that is the other one's page, from its own origin.
-fn page<'a>(store: &'a mut WebContext, pop: bool, post: &Post, state: &State) -> WebViewBuilder<'a> {
+fn page<'a>(store: &'a mut WebContext, kind: Kind, post: &Post, state: &State) -> WebViewBuilder<'a> {
     let (say, name, at) = (post.clone(), post.clone(), state.clone());
+    let pop = kind == Kind::Pop;
     let b = WebViewBuilder::new_with_web_context(store)
-        .with_initialization_script(if pop { BUBBLE_BRIDGE } else { BRIDGE }).with_hotkeys_zoom(true).with_clipboard(true).with_devtools(cfg!(debug_assertions))
+        .with_initialization_script(match kind { Kind::Main => BRIDGE, Kind::Pop => BUBBLE_BRIDGE, Kind::Extra(_) => EXTRA_BRIDGE }).with_hotkeys_zoom(true).with_clipboard(true).with_devtools(cfg!(debug_assertions))
         .with_background_color((250, 249, 245, 255))
         .with_ipc_handler(move |r| if let Ok(v) = serde_json::from_str(r.body()) { let _ = say.send_event(Do::Page(pop, v)); })
         .with_navigation_handler(move |url| {
@@ -265,14 +290,47 @@ fn page<'a>(store: &'a mut WebContext, pop: bool, post: &Post, state: &State) ->
         .with_permission_handler(bubble::allow)
         // wry hides WebView2's own download list, so a finished file is told in Windows instead.
         .with_download_completed_handler(|_, path, ok| if ok && let Some(path) = path { got(path) });
-    if pop { b } else { b.with_document_title_changed_handler(move |t| drop(name.send_event(Do::Title(t)))) }
+    match kind {
+        Kind::Pop => b,
+        Kind::Main => b.with_document_title_changed_handler(move |t| drop(name.send_event(Do::Title(t)))),
+        Kind::Extra(id) => b.with_document_title_changed_handler(move |t| drop(name.send_event(Do::Named(id, t)))),
+    }
+}
+
+/// The address of a further window: the key, then the place, which the page takes apart. None for a place that is none.
+fn place(link: &str, to: &str) -> Option<String> {
+    let fine = !to.is_empty() && to.len() < 200 && to.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_-%".contains(&b));
+    (fine && link.contains('#')).then(|| format!("{link}/{to}"))
+}
+
+fn fill(x: &Extra) {
+    let size = x.win.inner_size();
+    let _ = x.view.set_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(size.width, size.height).into() });
+}
+
+/// Another window on the same assistant, a step beside the one before.
+fn another(target: &tao::event_loop::EventLoopWindowTarget<Do>, near: &Window, store: &mut WebContext, post: &Post, state: &State, url: &str) -> sys::Result<Extra> {
+    let mut b = WindowBuilder::new().with_title("RSP").with_inner_size(LogicalSize::new(820.0, 720.0)).with_min_inner_size(LogicalSize::new(360.0, 420.0))
+        .with_window_icon(Icon::from_rgba(FACE.to_vec(), 64, 64).ok());
+    if let Ok(at) = near.outer_position() && !near.is_minimized() && at.x > -30000 {
+        b = b.with_position(PhysicalPosition::new(at.x + 48, at.y + 48));
+    }
+    let win = b.build(target)?;
+    let view = page(store, Kind::Extra(win.id()), post, state).with_bounds(Rect::default()).with_url(url).build_as_child(&win)?;
+    let x = Extra { view, win };
+    fill(&x);
+    x.win.set_focus();
+    let _ = x.view.focus();
+    Ok(x)
 }
 
 fn window(quiet: bool) -> sys::Result<()> {
     let events = EventLoopBuilder::<Do>::with_user_event().build();
     let post = events.create_proxy();
     let (a, b) = (post.clone(), post.clone());
-    if !sys::only_one(move || drop(a.send_event(Do::Show)), move || drop(b.send_event(Do::Quit))) {
+    // A trial runs beside the installed one.
+    let trial = cfg!(debug_assertions) && std::env::var_os("RSP_LINK").is_some();
+    if !trial && !sys::only_one(move || drop(a.send_event(Do::Show)), move || drop(b.send_event(Do::Quit))) {
         return Ok(());
     }
     fs::create_dir_all(sys::home())?;
@@ -292,7 +350,7 @@ fn window(quiet: bool) -> sys::Result<()> {
 
     let state = State::default();
     let mut store = WebContext::new(Some(sys::home().join("cua-so")));
-    let main = page(&mut store, false, &post, &state).with_bounds(Rect::default()).with_html(SETUP).build_as_child(&w)?;
+    let main = page(&mut store, Kind::Main, &post, &state).with_bounds(Rect::default()).with_html(SETUP).build_as_child(&w)?;
 
     let mut was = saved();
     // From the time the window showed Slack and VS Code beside the panel.
@@ -341,11 +399,21 @@ fn window(quiet: bool) -> sys::Result<()> {
     let mut hinted = !was.is_empty();
     let (mut mode, mut go, mut title) = ("wait", String::new(), String::new());
     let (mut asked, mut news) = (false, None::<Value>);
+    let mut more: Vec<Extra> = vec![];
 
     events.run(move |e, target, flow| {
         *flow = ControlFlow::Wait;
         match e {
             Event::WindowEvent { window_id, event, .. } if window_id != w.id() => {
+                if let Some(i) = more.iter().position(|x| x.win.id() == window_id) {
+                    match event {
+                        WindowEvent::CloseRequested => drop(more.remove(i)),
+                        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => fill(&more[i]),
+                        WindowEvent::Focused(true) => { let _ = more[i].view.focus(); }
+                        _ => {}
+                    }
+                    return;
+                }
                 let Some(b) = &mut bub else { return };
                 let pop = b.pop_id() == Some(window_id);
                 match event {
@@ -372,6 +440,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                     front(&w, &main, &sign);
                     again(&state, &looking);
                 }
+                Do::Named(id, t) => if let Some(x) = more.iter().find(|x| x.win.id() == id) { x.win.set_title(if t.is_empty() { "RSP" } else { &t }); },
                 Do::Quit => { keep(&w); *flow = ControlFlow::Exit; }
                 Do::Tick => {
                     if line.signed_in() && let Some(s) = &mut sign && s.shown {
@@ -400,7 +469,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                             let link = state.lock().unwrap().link.clone();
                             if mode != "page" || link.is_empty() {
                                 front(&w, &main, &sign);
-                            } else if b.toggle(target, page(&mut store, true, &post, &state).with_url(link)).is_err() {
+                            } else if b.toggle(target, page(&mut store, Kind::Pop, &post, &state).with_url(link)).is_err() {
                                 toast(&post, "Chưa mở được trợ lý", "Bạn thử bấm lại nhé.", "");
                             }
                         }
@@ -422,6 +491,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                         s.since = Some(Instant::now());
                     }
                     let _ = main.load_url(&url);
+                    for x in &more { let _ = x.view.load_url(&url); }
                     if let Some(b) = &mut bub { b.close(); }
                     lay(&w, &main, &sign);
                 }
@@ -430,6 +500,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                     sign = None;
                     // It belonged to the other computer.
                     if let Some(b) = &mut bub { b.close(); }
+                    more.clear();
                     let _ = main.load_html(SETUP);
                     lay(&w, &main, &sign);
                 }
@@ -441,6 +512,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                         for p in v["paths"].as_array().into_iter().flatten() { run(&main, "folder", p); }
                     } else {
                         run(&main, "picked", &v);
+                        for x in &more { run(&x.view, "picked", &v); }
                     }
                 }
                 Do::Tell(x) => run(&main, "said", &json!(x)),
@@ -457,7 +529,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                 Do::News => {
                     let s = state.lock().unwrap();
                     fresh.set_text(if s.word.is_empty() { "Tìm bản mới" } else { &s.word });
-                    all(&main, &bub, "news", &json!(s.word));
+                    all(&main, &bub, &more, "news", &json!(s.word));
                 }
                 Do::Fresh(open) => {
                     let new = state.lock().unwrap().new.as_ref().map(update::New::json);
@@ -466,12 +538,12 @@ fn window(quiet: bool) -> sys::Result<()> {
                             front(&w, &main, &sign);
                             v["open"] = json!(true);
                         }
-                        all(&main, &bub, "fresh", &v);
+                        all(&main, &bub, &more, "fresh", &v);
                     }
                 }
                 Do::Versions => if std::mem::take(&mut asked) {
                     let v = json!(state.lock().unwrap().notes.iter().map(update::Note::json).collect::<Vec<_>>());
-                    all(&main, &bub, "versions", &v);
+                    all(&main, &bub, &more, "versions", &v);
                 },
                 Do::Updated(v) => {
                     news = Some(v);
@@ -528,6 +600,18 @@ fn window(quiet: bool) -> sys::Result<()> {
                         }
                         "setup" if !pop => run(&main, "mode", &json!(mode)),
                         "told" if v["slack"] != true || !sys::program("slack.exe") => toast(&post, v["title"].as_str().unwrap_or("RSP"), v["body"].as_str().unwrap_or(""), v["to"].as_str().unwrap_or("")),
+                        "go" => { let _ = post.send_event(Do::Go(v["to"].as_str().unwrap_or("").into())); }
+                        "window" if !pop && mode == "page" => {
+                            let url = place(&state.lock().unwrap().link, v["to"].as_str().unwrap_or("slack"));
+                            if more.len() >= WINDOWS {
+                                toast(&post, "Đã mở đủ cửa sổ", "Đóng bớt một cửa sổ rồi mở lại nhé.", "");
+                            } else if let Some(url) = url {
+                                match another(target, more.last().map_or(&w, |x| &x.win), &mut store, &post, &state, &url) {
+                                    Ok(x) => more.push(x),
+                                    Err(_) => toast(&post, "Chưa mở được cửa sổ", "Bạn thử lại nhé.", ""),
+                                }
+                            }
+                        }
                         "close" if pop => if let Some(b) = &mut bub { b.close(); },
                         "link_slack" => {
                             if state.lock().unwrap().remote {
@@ -574,7 +658,7 @@ fn window(quiet: bool) -> sys::Result<()> {
                             set_bubble(&mut bub, v["on"] == true, target, &mut store, w.hwnd(), &title, to_bubble(&post));
                             if let Some(b) = &mut bub { b.look(&v["look"]); }
                             ball.set_checked(bub.is_some());
-                            all(&main, &bub, "bubbled", &json!(bub.is_some()));
+                            all(&main, &bub, &more, "bubbled", &json!(bub.is_some()));
                         }
                         "join" if !pop => join(post.clone(), state.clone(), v["code"].as_str().unwrap_or("").trim().to_string()),
                         "login" if !pop => {
@@ -946,6 +1030,12 @@ fn take(post: Post, state: State, asked: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_further_window_opens_only_places_of_the_page() {
+        assert_eq!(place("http://127.0.0.1:1/x/#key", "slack/C01%20").as_deref(), Some("http://127.0.0.1:1/x/#key/slack/C01%20"));
+        assert!(place("http://127.0.0.1:1/x/#key", "a b").is_none() && place("", "slack").is_none() && place("http://127.0.0.1:1/x/#key", "").is_none());
+    }
 
     #[test]
     fn the_number_that_waits_comes_from_the_title() {

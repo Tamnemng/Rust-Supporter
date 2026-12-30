@@ -1,0 +1,53 @@
+/* Chats side by side (split.js) */
+.split body{display:flex;height:100dvh}
+.split #app{flex:1;min-width:0}
+.split #app>.shell:not(.solo):not(.three){grid-template-columns:70px min(var(--bar,336px),240px) minmax(0,1fr) auto}
+.split #app>.shell.sl.three{grid-template-columns:70px 0 minmax(0,1fr) auto}
+.split #app>.shell.sl.three>:is(.bar,.grip){display:none}
+.panes{flex:none;display:flex;background:var(--frame-2);height:100dvh;padding-top:44px}
+.pn{position:relative;flex:none;display:flex;flex-direction:column;min-width:0;background:var(--bg);border-left:1px solid var(--line)}
+.pn::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:transparent;z-index:1}
+.pn:focus-within::before{background:var(--link)}
+.pnh{display:flex;align-items:center;gap:2px;padding:0 4px 0 12px;height:30px;flex:none;background:var(--card);border-bottom:1px solid var(--line);font-size:13px}
+.pnh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pnh .ib{width:26px;height:26px}.pnh .ib:hover{background:var(--line)}
+.pn iframe{flex:1;border:0;width:100%;min-height:0;background:var(--bg)}
+.panes.drag iframe{pointer-events:none}
+.pgrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2;touch-action:none}
+.pgrip:hover,.drag .pgrip:active{background:var(--link);opacity:.5}
+.pzone{position:fixed;right:0;top:44px;bottom:0;width:34%;z-index:30;display:grid;place-items:center;font-weight:700;color:var(--ink);background:color-mix(in srgb,var(--link) 18%,transparent);border:2px dashed var(--link);border-radius:10px}
+.pzone.on{background:color-mix(in srgb,var(--link) 38%,transparent)}
+/* The page inside a pane: one chat, nothing around it */
+.pane #app>.shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"note" "list"}
+.pane #app>.shell>:is(.top,.rail,.list,.bar,.grip),.pane .back{display:none!important}
+.pane #app>.shell>:is(.main,.mid){grid-area:list;border-radius:0;display:flex}
+.pane #app>.shell>:is(.side,.aside){grid-area:list;width:auto;border:0;z-index:3}
+.pane #app>.shell.three>:is(.main,.mid){display:none}
+.pane .chh .tp,.pane .chh .mem{display:none}
+/* The page of the assistant alone, without the list of tasks */
+@media (min-width:1000px){#app>.shell.solo{grid-template-columns:70px 0 minmax(0,1fr)}#app>.shell.solo>.list{display:none}#app>.shell.solo>.main{border-top-left-radius:8px}}
+/* What runs, with its stop button, at the end of a talk */
+.stops{position:sticky;bottom:-18px;margin:4px 0 -8px;padding:6px 0 10px;background:var(--bg);display:grid;gap:6px;z-index:1}
+.stops:empty{display:none}
+.stopr{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:6px 8px 6px 12px;background:var(--card);font-size:14px}
+.stopr .st{flex:1;min-width:0}.stopr .st>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stopr .btn{min-height:32px;padding:4px 14px}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);flex:none;animation:bub-spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+/* The box speaks to Slack or to the assistant */
+.wtabs{display:flex;gap:2px;margin:0 0 -1px 8px}
+.wtab{display:flex;align-items:center;gap:6px;padding:4px 12px 5px;font-size:13px;font-weight:700;color:var(--soft);border:1px solid transparent;border-radius:8px 8px 0 0}
+.wtab:hover{color:var(--ink);background:var(--card)}
+.wtab[aria-pressed=true]{color:var(--ink);background:var(--field);border-color:var(--line);border-bottom-color:transparent}
+.wr.ai .wtab[aria-pressed=true]{color:var(--on);background:var(--accent);border-color:var(--accent)}
+.wtab kbd{font-size:10.5px;opacity:.7;border:0;background:none;padding:0}
+/* The bubble's window shows what is being done */
+.bt-now{display:grid;gap:10px}
+.bt-row1{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:7px 8px 7px 10px;background:var(--card)}
+.bt-row1>button.t{flex:1;min-width:0;text-align:left}.bt-row1 .t>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-row1 .t b{font-size:14px}.bt-row1 .t span{font-size:12px;color:var(--soft)}
+.bt-row1 .btn{min-height:28px;padding:2px 10px;font-size:13px}
+.bt-now .bt-sect:first-child{border-top:0;padding-top:0}
+.bt-page{white-space:nowrap}
+.bt-body{grid-template-columns:minmax(0,1fr);overflow-x:hidden}.bt-now,.bt-asks,.bt-log{min-width:0;grid-template-columns:minmax(0,1fr)}
+.split #app .chh :is(.tp,.mem,.nsw,.star){display:none}

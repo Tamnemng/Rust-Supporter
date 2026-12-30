@@ -1,15 +1,20 @@
 'use strict';
 (() => {
   // The app's own window gives the page window.RSP. Seen once, here: other parts may make an RSP of their own later.
+  // One chat in a frame beside the others ("pane"), or a further window: both leave what may only be there once to the first page.
+  const pane = window.top !== window && window.name === 'dd-pane', extra = pane || window.RSP?.extra === true || window.name.startsWith('dd-win');
+  const further = extra; // under a name that no drawing uses for something else
+  if (pane) { let up = null; try { up = parent.RSP?.ask ? parent.RSP : null; } catch { /* not ours */ } window.RSP = up ? { extra: true, ask: (w, v) => up.ask(w, v), told() {} } : { extra: true }; document.documentElement.classList.add('pane'); }
   const inApp = !!window.RSP?.ask;
   // ---- the key: behind the # of the link, never sent, and taken out of the address bar at once ----
   const here = ['127.0.0.1', 'localhost'].includes(location.hostname);
   // The address outside changes with every start, and may belong to somebody else later. So there it lives as long as the tab.
   const vault = here ? localStorage : sessionStorage;
-  const given = location.hash.slice(1);
-  if (/^[\w-]{43}$/.test(given)) {
-    vault.setItem('dd-key', given);
-    history.replaceState(null, '', location.pathname);
+  // The key may be followed by the place to open.
+  const given = /^#([\w-]{43})(?:\/([a-z]+(?:\/.+)?))?$/.exec(location.hash);
+  if (given) {
+    vault.setItem('dd-key', given[1]);
+    history.replaceState(null, '', location.pathname + (given[2] ? '#' + given[2] : ''));
   }
   const app = document.getElementById('app');
   const secret = vault.getItem('dd-key');
@@ -174,6 +179,12 @@
   const unread = (c) => c.how === 'in' && c.mid > (seen[c.chat] ?? 0);
 
   function open(tab, at) {
+    // A pane keeps to its chat: every other place opens in the page around it.
+    if (pane && !(tab === 'slack' && sl.K.chats.has(at)) && !(tab === 'tasks' && at === 'assistant' && ui.tab === 'tasks')) {
+      if (tab !== 'slack' || at) sp?.up('open', tab + (at != null ? '/' + encodeURIComponent(at) : ''));
+      return;
+    }
+    if (pane) sp?.up('at', tab + '/' + encodeURIComponent(at));
     // An address of a part that is closed leads Home.
     if (!allowed(tab)) { tab = 'slack'; at = null; }
     ui.tab = tab;
@@ -395,9 +406,25 @@
     return out;
   }
 
+  /** The height of a box that is typed in follows its words. What stands around it keeps its height meanwhile, or the
+   * talk above would be pushed up with every key. */
+  function grow(box, most, holder) {
+    const s = holder?.parentElement?.querySelector(':scope>:is(.mbody,.abody,.alt,.body)'), low = !!s && s.scrollHeight - s.scrollTop - s.clientHeight < 60;
+    if (holder) holder.style.minHeight = holder.offsetHeight + 'px';
+    box.style.height = 'auto'; box.style.height = Math.min(most, box.scrollHeight) + 'px';
+    if (holder) holder.style.minHeight = '';
+    if (low) s.scrollTop = s.scrollHeight;
+  }
+  /** What runs here, each with a button that stops it. */
+  const lastStep = (n) => { for (let i = feed.length - 1; i >= 0; i--) if (feed[i].type === 'events' && feed[i].task === n) return calm(String(feed[i].items?.at(-1)?.text || '').replace('\t', '  ')).slice(0, 140); return ''; };
+  const runs = (t) => t.status === 'fixing' || t.status === 'triaging';
+  const halt = async (n) => { if (await tell({ type: 'halt', task: n })) toast('Đang dừng…'); };
+  const stops = (list) => el('div.stops', { role: 'status' }, list.map((t) => el('div.stopr', null, el('span.spin', { 'aria-hidden': 'true' }),
+    el('span.st', null, el('b', null, t.title || 'Đang xem tin…'), el('span.dim', null, lastStep(t.task) || calm(t.heading))),
+    el('button.btn.bad', { type: 'button', 'data-k': 'halt:' + t.task, title: 'Dừng lại, phần đã làm giữ nguyên', onclick: () => halt(t.task) }, '■ Dừng'))));
   function composer(k, hint, send, more = {}) {
     const box = el('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, value: ui.drafts[k] || '', 'data-k': 'say:' + k });
-    const fit = () => { box.style.height = 'auto'; box.style.height = Math.min(220, box.scrollHeight) + 'px'; };
+    const fit = () => grow(box, 220, box.closest('.composer'));
     const go = async () => {
       const text = box.value.trim();
       if (!text) return;
@@ -418,7 +445,7 @@
   let mineNow = []; // words that the computer has not repeated yet
   const waiting = (k) => mineNow.filter((m) => m.box === k && !feed.some((v) => v.cid === m.cid)).map((m) => ({ type: 'me', at: m.at, text: m.text, state: 'Đang chuyển…' }));
   const head = (title, sub, ...more) => el('div.head', null, el('div.row', null, el('button.back', { 'aria-label': 'Quay lại', onclick: () => open(ui.tab, null) }, '‹'), el('div', null, el('h1', null, title), sub ? el('p', null, sub) : null)), el('div.row', null, more));
-  const pane = (h, kids, foot) => [h, el('div.body', null, el('div.col', null, kids)), foot];
+  const page = (h, kids, foot) => [h, el('div.body', null, el('div.col', null, kids)), foot];
 
   const MAINS = {
     tasks(at) {
@@ -428,24 +455,27 @@
         // A question that was only put on a card belongs in the conversation too.
         const cards = S.tasks.filter((t) => t.mine && waits(t) && !rows.some((v) => v.task === t.task)).sort((a, b) => a.at - b.at);
         const last = rows.at(-1), busy = last?.type === 'me' && Date.now() - last.at < 600000 && !cards.some((t) => t.at >= last.at);
-        return pane(head('Trợ lý', S.settings.status ? 'Trạng thái của bạn: ' + S.settings.status : 'Nhắn việc bạn muốn làm'), [rows.length ? null : el('p.empty', null, 'Ví dụ: "Tìm hiểu giúp tôi nên mua máy in nào", "Nhắc tôi 3h chiều gọi khách", "Sửa lỗi nút Lưu trong repo web".'), talk([...rows, ...waiting('assistant')], true), cards.map((t) => el('div', null, cardOf(t), el('button.link', { onclick: () => open('tasks', t.task) }, 'Mở việc này'))),
-          busy ? el('p.empty', null, 'Trợ lý đang xem…') : null],
+        const beside = !pane && matchMedia('(min-width:1000px)').matches;
+        return page(head('Trợ lý', S.settings.status ? 'Trạng thái của bạn: ' + S.settings.status : 'Nhắn việc bạn muốn làm',
+          beside ? el('button.btn', { type: 'button', title: 'Vừa chat Slack vừa nhắn trợ lý', onclick: () => { sp?.beside('tasks/assistant'); open('slack', sl.K.last || null); } }, 'Đặt cạnh Slack') : null,
+          pane ? null : el('button.btn', { type: 'button', onclick: () => open('tasks', null) }, 'Danh sách việc')), [rows.length ? null : el('p.empty', null, 'Ví dụ: "Tìm hiểu giúp tôi nên mua máy in nào", "Nhắc tôi 3h chiều gọi khách", "Sửa lỗi nút Lưu trong repo web".'), talk([...rows, ...waiting('assistant')], true), cards.map((t) => el('div', null, cardOf(t), el('button.link', { onclick: () => open('tasks', t.task) }, 'Mở việc này'))),
+          S.tasks.some((t) => t.mine && runs(t)) ? stops(S.tasks.filter((t) => t.mine && runs(t))) : busy ? el('p.empty', null, 'Trợ lý đang xem…') : null],
           composer('assistant', 'Giao việc cho trợ lý', (text, id, bad) => tell({ type: 'text', text, id }, bad)));
       }
-      if (typeof at !== 'number') return pane(head('', ''), el('p.empty', null, 'Chọn một việc.'));
+      if (typeof at !== 'number') return page(head('', ''), el('p.empty', null, 'Chọn một việc.'));
       const more = opened?.at === at ? opened.v : null;
       let t = task(at);
       if (!t || t.status === 'closed') t = more?.card || t;
-      if (!t) return pane(head('Việc #' + at, ''), el('p.empty', null, more?.gone ? 'Không có việc này.' : 'Đang mở…'));
+      if (!t) return page(head('Việc #' + at, ''), el('p.empty', null, more?.gone ? 'Không có việc này.' : 'Đang mở…'));
       const box = 'task:' + at, rows = inBox(box);
       // Before the feed began there is only the log.
       const old = (more?.log || []).filter((l) => LOGGED[l.what] && l.who === 'chủ' && (!rows.length || +new Date(l.at.replace(' ', 'T')) < rows[0].at - 2000))
         .map((l) => l.what === 'dặn' ? { type: 'me', at: +new Date(l.at.replace(' ', 'T')), text: l.text } : { type: 'me', action: true, at: +new Date(l.at.replace(' ', 'T')), text: LOGGED[l.what].slice(4) });
-      return pane(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : '')), [addons.jobs?.line?.(t) || null, cardOf(t), talk([...old, ...rows, ...waiting(box)])],
+      return page(head(t.mine ? 'Bạn giao' : t.from, 'Việc #' + at + (t.channel && !t.mine ? ' · ' + t.channel : '')), [addons.jobs?.line?.(t) || null, talk([...old, ...rows, ...waiting(box)]), cardOf(t), runs(t) ? stops([t]) : null],
         t.status === 'closed' && !t.mine ? null : composer(box, waits(t) ? 'Trả lời hoặc dặn cách làm' : 'Nhắn thêm về việc này', (text, id, bad) => tell({ type: 'text', task: at, text, id }, bad)));
     },
     slack(at) {
-      if (!on() || !at || !S.chats.some((x) => x.chat === at)) return pane(head('Slack', ''), sl.K.known ? sl.signin() : el('p.empty', null, 'Đang mở…'));
+      if (!on() || !at || !S.chats.some((x) => x.chat === at)) return page(head('Slack', ''), sl.K.known ? sl.signin() : el('p.empty', null, 'Đang mở…'));
       const c = S.chats.find((x) => x.chat === at), rows = opened?.at === at ? opened.v.items : [];
       const cards = S.tasks.filter((t) => waits(t) && t.chat === at && t.copy);
       const threads = S.threads.filter((t) => t.chat === at);
@@ -453,7 +483,7 @@
       // Until Slack has it, it stands here as on its way.
       const going = feed.filter((v) => v.type === 'me' && v.chat === at && !v.task && !v.action && !rows.some((m) => m.how !== 'in' && m.text.trim() === v.text.trim() && m.at > v.at - 5000) && Date.now() - v.at < 864e5)
         .map((v) => ({ ...v, state: failed.has(v.cid) ? 'Chưa gửi được: ' + failed.get(v.cid) : 'Chờ máy tính gửi' }));
-      return pane(head(at, c?.direct ? 'Chat riêng' : 'Kênh', c?.direct ? el('button.btn', { onclick: async () => {
+      return page(head(at, c?.direct ? 'Chat riêng' : 'Kênh', c?.direct ? el('button.btn', { onclick: async () => {
         if (!c.auto && !await sure('Bật tự trả lời?', `Có tin mới từ ${at}, trợ lý trả lời ngay bằng tên bạn, không hỏi lại. Việc cần làm vẫn chờ bạn duyệt.`, 'Bật')) return;
         if (await tell({ type: 'auto', chat: at, on: !c.auto })) toast('Đã gửi tới máy tính');
       } }, c.auto ? 'Tắt tự trả lời' : 'Bật tự trả lời') : null),
@@ -468,7 +498,7 @@
         const where = el('input', { list: 'dirs', placeholder: 'Tên repo hoặc đường dẫn đầy đủ', 'data-k': 'dir', value: ui.drafts.dir || '', oninput: (e) => { ui.drafts.dir = e.target.value; } });
         where.setAttribute('list', 'dirs');
         const what = el('textarea', { rows: 5, 'data-k': 'first', value: ui.drafts.first || '', oninput: (e) => { ui.drafts.first = e.target.value; } });
-        return pane(head('Phiên mới', 'Claude làm việc trong một thư mục trên máy tính'), el('div.card', null, field('Thư mục', where), el('datalist', { id: 'dirs' }, (folders.length ? folders : S.settings.folders || []).map((f) => el('option', { value: f }))), field('Bạn muốn Claude làm gì?', what),
+        return page(head('Phiên mới', 'Claude làm việc trong một thư mục trên máy tính'), el('div.card', null, field('Thư mục', where), el('datalist', { id: 'dirs' }, (folders.length ? folders : S.settings.folders || []).map((f) => el('option', { value: f }))), field('Bạn muốn Claude làm gì?', what),
           el('p.pick', null, 'Claude tự đọc, sửa file và chạy lệnh trong thư mục này, không hỏi bạn từng bước.'),
           el('div.row', null, el('button.btn.go', { onclick: async () => {
             if (!where.value.trim() || !what.value.trim()) return toast('Bạn điền cả thư mục và việc cần làm nhé');
@@ -476,17 +506,17 @@
             if (await tell({ type: 'new_session', sid, cwd: where.value.trim(), text: what.value.trim() })) { ui.drafts.dir = ui.drafts.first = ''; open('claude', sid); setTimeout(look, 4000); }
           } }, 'Chạy'))));
       }
-      if (!at) return pane(head('Claude', ''), el('p.empty', null, 'Chọn một phiên để đọc và nhắn tiếp.'));
+      if (!at) return page(head('Claude', ''), el('p.empty', null, 'Chọn một phiên để đọc và nhắn tiếp.'));
       const x = sessions?.find((s) => s.sid === at), box = 'session:' + at;
       const log = (opened?.at === at ? opened.v.lines : []).map((l) => ({ ...l, type: l.how === 'me' ? 'me' : 'text' }));
       const news = inBox(box).filter((v) => !log.some((l) => (l.text.trim() === String(v.text).trim() || (l.text.length >= 1500 && String(v.text).trim().startsWith(l.text))) && Math.abs(l.at - v.at) < 432e5));
       const rows = [...log, ...news].sort((a, b) => (a.at || 0) - (b.at || 0));
-      return pane(head(x?.name || 'Phiên Claude', x ? x.cwd + (x.busy ? ' · đang chạy' : '') : '', x?.busy ? el('button.btn.bad', { onclick: () => tell({ type: 'stop_session', sid: at }) }, 'Dừng') : null),
+      return page(head(x?.name || 'Phiên Claude', x ? x.cwd + (x.busy ? ' · đang chạy' : '') : '', x?.busy ? el('button.btn.bad', { onclick: () => tell({ type: 'stop_session', sid: at }) }, 'Dừng') : null),
         [opened?.at === at ? null : el('p.empty', null, 'Đang mở…'), talk([...rows, ...waiting(box)])], composer(box, 'Nhắn cho Claude', (text, id, bad) => tell({ type: 'prompt', sid: at, text, id }, bad)));
     },
     plan(at) {
       const old = S.agenda.items.find((e) => e.event === at);
-      if (at !== 'new' && !old) return pane(head('Lịch', ''), el('p.empty', null, at == null ? 'Chọn một lịch, hoặc bấm Thêm.' : 'Lịch này không còn.'));
+      if (at !== 'new' && !old) return page(head('Lịch', ''), el('p.empty', null, at == null ? 'Chọn một lịch, hoặc bấm Thêm.' : 'Lịch này không còn.'));
       const v = old || { kind: 'event', title: '', start: '', end: '', all_day: false, remind: [15, 0], repeat: '', until: '', place: '', people: '', note: '' };
       const f = ui.edit?.event === at ? ui.edit.v : (ui.edit = { event: at, v: { ...v, rev: old?.rev } }).v;
       const set = (k, p) => ({ 'data-k': k, value: f[k] ?? '', oninput: (e) => { f[k] = e.target.value; }, ...p });
@@ -494,7 +524,7 @@
       const pick = (k, all) => el('select', { 'data-k': k, onchange: (e) => { f[k] = e.target.value; } }, all.map(([a, b]) => el('option', { value: a, selected: (f[k] || '') === a }, b)));
       const today = old?.times.map(day).find((d) => d >= day(Date.now())) || old?.start.slice(0, 10) || day(Date.now());
       const done = old?.done.includes(today) || (old && !old.start && old.done.length > 0);
-      return pane(head(old ? 'Sửa lịch' : 'Thêm lịch', ''), el('div.card', null, field('Tên', el('input', set('title', { maxLength: 200 }))),
+      return page(head(old ? 'Sửa lịch' : 'Thêm lịch', ''), el('div.card', null, field('Tên', el('input', set('title', { maxLength: 200 }))),
         el('div.two', null, field('Loại', pick('kind', [['event', 'Cuộc hẹn'], ['todo', 'Việc cần làm']])), field('Lặp lại', pick('repeat', [['', 'Không lặp'], ['daily', 'Hằng ngày'], ['weekdays', 'Thứ 2 tới thứ 6'], ['weekly', 'Hằng tuần'], ['monthly', 'Hằng tháng'], ['yearly', 'Hằng năm']]))),
         el('div.two', null, field('Bắt đầu', el('input', time('start'))), field('Kết thúc', el('input', time('end')))),
         el('label.row', null, el('input', { type: 'checkbox', checked: f.all_day, onchange: (e) => { f.all_day = e.target.checked; } }), 'Cả ngày'),
@@ -511,9 +541,9 @@
     },
     team(at) {
       const old = S.helpers.items.find((h) => h.id === at);
-      if (at !== 'new' && !old) return pane(head('Đội trợ lý', ''), el('p.empty', null, 'Mỗi trợ lý lo một loại việc. Chọn một người để xem hoặc sửa phần việc.'));
+      if (at !== 'new' && !old) return page(head('Đội trợ lý', ''), el('p.empty', null, 'Mỗi trợ lý lo một loại việc. Chọn một người để xem hoặc sửa phần việc.'));
       const f = ui.edit?.helper === at ? ui.edit.v : (ui.edit = { helper: at, v: { name: old?.name || '', job: old?.job || '', on: old?.on ?? true } }).v;
-      return pane(head(old ? old.name : 'Trợ lý mới', old ? `${old.open} việc đang mở, ${old.done} việc đã xong` : ''), el('div.card', null,
+      return page(head(old ? old.name : 'Trợ lý mới', old ? `${old.open} việc đang mở, ${old.done} việc đã xong` : ''), el('div.card', null,
         field('Tên', el('input', { 'data-k': 'name', maxLength: 40, value: f.name, oninput: (e) => { f.name = e.target.value; } })),
         field('Lo việc gì, làm theo cách nào', el('textarea', { 'data-k': 'job', rows: 7, maxLength: 1500, value: f.job, oninput: (e) => { f.job = e.target.value; } })),
         el('label.row', null, el('input', { type: 'checkbox', checked: f.on, onchange: (e) => { f.on = e.target.checked; } }), 'Đang bật'),
@@ -523,12 +553,12 @@
     rights(at) {
       const r = rt();
       if (at == null && matchMedia('(min-width:1000px)').matches) at = ':repos';
-      if (!r) return pane(head('Quyền', ''), el('p.empty', null, 'Đang mở…'));
+      if (!r) return page(head('Quyền', ''), el('p.empty', null, 'Đang mở…'));
       if (at === ':repos') return repoPage(r);
       const old = at === ':new' ? null : personOf(at);
-      if (at !== ':new' && !old) return pane(head('Quyền', ''), el('p.empty', null, at == null ? 'Chọn repo hoặc một người.' : 'Không còn người này.'));
+      if (at !== ':new' && !old) return page(head('Quyền', ''), el('p.empty', null, at == null ? 'Chọn repo hoặc một người.' : 'Không còn người này.'));
       const f = ui.edit?.person === at ? ui.edit.v : (ui.edit = { person: at, v: old ? copyOf(old) : blank('') }).v;
-      return pane(head(old ? old.name : 'Người mới', old?.how || ''), el('div.card', null, personForm(f, !old),
+      return page(head(old ? old.name : 'Người mới', old?.how || ''), el('div.card', null, personForm(f, !old),
         el('div.row', null, el('button.btn.go', { onclick: async () => { if (checkPerson(f, !old) && await savePerson(f)) { toast('Đã gửi tới máy tính'); open('rights', null); } } }, 'Lưu'),
           old ? el('button.btn.bad', { onclick: async () => { if (await sure('Xoá ' + old.name + '?', 'Trợ lý quên các quyền đã cho người này. Lần sau họ nhắn thì hỏi lại bạn như người mới.', 'Xoá', true) && await tell({ type: 'person_drop', name: old.name })) open('rights', null); } }, 'Xoá') : null)));
     },
@@ -538,14 +568,14 @@
       if (at === 'use') {
         const u = S.memory.use || {}, n = (x) => (x || 0).toLocaleString('vi-VN');
         const line = (name, x) => el('div', null, el('div.lab', null, name), el('div', null, `${n(x?.runs)} lượt chạy, đọc ${n(x?.in)} token (${x?.in ? Math.round(x.cached * 100 / x.in) : 0}% lấy từ bộ nhớ đệm), viết ${n(x?.out)} token`));
-        return pane(head('Context và lượt dùng', ''), [el('div.card', null, el('h2', null, 'Gói Claude'), usage?.limits?.length ? usage.limits.map((l) => el('div', null, el('div.row', null, el('span', null, l.name), el('strong', null, l.pct + '%')), (() => { const i = el('i'); i.style.width = Math.min(100, l.pct) + '%'; return el('div.meter' + (l.pct >= 80 ? '.full' : ''), null, i); })()))
+        return page(head('Context và lượt dùng', ''), [el('div.card', null, el('h2', null, 'Gói Claude'), usage?.limits?.length ? usage.limits.map((l) => el('div', null, el('div.row', null, el('span', null, l.name), el('strong', null, l.pct + '%')), (() => { const i = el('i'); i.style.width = Math.min(100, l.pct) + '%'; return el('div.meter' + (l.pct >= 80 ? '.full' : ''), null, i); })()))
           : el('p.empty', null, usage ? usage.note || 'Chưa có số liệu.' : 'Đang hỏi Claude…')),
         el('div.card', null, el('h2', null, 'Trợ lý đã dùng'), line('Hôm nay', u.today), line('7 ngày qua', u.week), (u.kinds || []).length ? el('div', null, el('div.lab', null, 'Trung bình mỗi lượt, 7 ngày qua'), u.kinds.map((k) => el('div', null, `${k.name}: ${n(k.avg)} token, ${n(k.runs)} lượt`))) : null)]);
       }
       const old = S.memory.items.find((x) => x.id === at);
-      if (at !== 'new' && !old) return pane(head('Trí nhớ', ''), el('p.empty', null, 'Những điều trợ lý nhớ về bạn và cách bạn làm việc.'));
+      if (at !== 'new' && !old) return page(head('Trí nhớ', ''), el('p.empty', null, 'Những điều trợ lý nhớ về bạn và cách bạn làm việc.'));
       const f = ui.edit?.note === at ? ui.edit : (ui.edit = { note: at, text: old?.text || '' });
-      return pane(head(old ? (old.how === 'guess' ? 'Trợ lý tự học' : 'Bạn đã dặn') : 'Điều cần nhớ', ''), el('div.card', null, field('Nội dung', el('textarea', { 'data-k': 'note', rows: 5, maxLength: 1000, value: f.text, oninput: (e) => { f.text = e.target.value; } })),
+      return page(head(old ? (old.how === 'guess' ? 'Trợ lý tự học' : 'Bạn đã dặn') : 'Điều cần nhớ', ''), el('div.card', null, field('Nội dung', el('textarea', { 'data-k': 'note', rows: 5, maxLength: 1000, value: f.text, oninput: (e) => { f.text = e.target.value; } })),
         el('div.row', null, old?.how === 'guess' && f.text === old.text ? el('button.btn.go', { onclick: async () => { if (await tell({ type: 'memory_keep', n: at })) open('mind', null); } }, 'Đúng rồi') : null,
           el('button.btn' + (old?.how === 'guess' ? '' : '.go'), { onclick: async () => { if (!f.text.trim()) return toast('Chưa có chữ nào'); if (await tell({ type: 'memory_save', n: old ? at : 0, text: f.text.trim() })) { toast('Đã gửi tới máy tính'); open('mind', null); } } }, 'Lưu'),
           old ? el('button.btn.bad', { onclick: async () => { if (await sure('Quên điều này?', old.text, 'Quên', true) && await tell({ type: 'memory_drop', n: at })) open('mind', null); } }, 'Quên') : null)));
@@ -673,7 +703,7 @@
     };
     fill();
     const find = el('input.find', { type: 'search', placeholder: 'Tìm repo', 'aria-label': 'Tìm repo', value: ui.rq || '', 'data-k': 'rq', oninput: (e) => { ui.rq = e.target.value; fill(); } });
-    return pane(head('Repo', 'Trợ lý chỉ đọc và sửa repo đang bật.', el('button.btn', { onclick: addRepo }, 'Thêm repo')), [find, rows]);
+    return page(head('Repo', 'Trợ lý chỉ đọc và sửa repo đang bật.', el('button.btn', { onclick: addRepo }, 'Thêm repo')), [find, rows]);
   }
   async function addRepo() {
     // With the skills part: Explorer, several folders at once, and what each holds before it is added.
@@ -701,15 +731,15 @@
   }
   function lorePage(at) {
     const r = rt();
-    if (!r) return pane(head('Trí nhớ', ''), el('p.empty', null, 'Đang mở…'));
+    if (!r) return page(head('Trí nhớ', ''), el('p.empty', null, 'Đang mở…'));
     const fresh = at.startsWith('lore:new:'), old = fresh ? null : r.lore.find((l) => 'lore:' + l.n === at), kind = old?.kind || at.slice(9);
-    if (!KINDS[kind] || (!fresh && !old)) return pane(head('Trí nhớ', ''), el('p.empty', null, 'Không còn mục này.'));
+    if (!KINDS[kind] || (!fresh && !old)) return page(head('Trí nhớ', ''), el('p.empty', null, 'Không còn mục này.'));
     const f = ui.edit?.lore === at ? ui.edit.v : (ui.edit = { lore: at, v: { title: old?.title || '', text: old?.text || '', scope: listOf(old?.scope) } }).v;
     f.pick ??= f.scope.length > 0;
     const id = 'n' + uuid(), count = el('span', { id });
     const counted = () => { count.textContent = `${f.text.length.toLocaleString('vi-VN')} / ${LORE_MAX.toLocaleString('vi-VN')} ký tự`; };
     counted();
-    return pane(head((old ? 'Sửa: ' : 'Thêm: ') + KINDS[kind].toLowerCase(), ''), el('div.card', null,
+    return page(head((old ? 'Sửa: ' : 'Thêm: ') + KINDS[kind].toLowerCase(), ''), el('div.card', null,
       field('Tên', el('input', { 'data-k': 'lore-title', maxLength: 120, value: f.title, oninput: (e) => { f.title = e.target.value; } })),
       el('div.field', null, el('div.split', null, el('label', { htmlFor: id + 't' }, 'Nội dung'), count),
         el('textarea', { id: id + 't', 'data-k': 'lore-text', rows: 14, maxLength: LORE_MAX, 'aria-describedby': id, value: f.text, oninput: (e) => { f.text = e.target.value; counted(); } })),
@@ -828,10 +858,10 @@
   }
   // Parts made below, used by Slack's drawing once they are there.
   const addons = {};
-  let hd = null, lk = null, nw = null, bv = null, newsBanner = null, placed = '';
+  let hd = null, lk = null, nw = null, bv = null, sp = null, newsBanner = null, placed = '';
   const sl = slackView({ el, S, ui, call, tell, toast, sure, dialog, field, open, waits, cardOf, composer, waiting, talk, flip, clock, day, ago, rich, plain: words, draw: (f) => draw(f), who: personLine, store: vault,
     feed: () => feed, huddle: (chat) => hd?.button(chat), parts: () => Object.values(addons), part: (k) => addons[k], look: () => lk, news: () => nw,
-    on, claude: () => claudeKit, assistant: () => { if (!bv) return false; bv.open(); return true; },
+    on, claude: () => claudeKit, extra, pane, grow, beside: (id) => sp?.beside('slack/' + encodeURIComponent(id)), windowed: (id) => sp?.win(id ? 'slack/' + encodeURIComponent(id) : 'slack'),
     tabs: () => tabs().map(([k]) => k), status: () => ({ needs: needs().length, update: fresh.update, lost, ready, version: S.settings.version || '' }),
     forget: inApp ? null : async () => { if (await sure('Quên trình duyệt này?', 'Muốn vào lại thì cần link mới từ app RSP trên máy tính.', 'Quên', true)) { vault.removeItem('dd-key'); localStorage.removeItem('dd-seen'); location.reload(); } } });
 
@@ -845,7 +875,7 @@
 
   // ---- calls: huddle.js is in this same script, before this file ----
   const bubbleOnly = window.RSP?.bubble === true && typeof window.bubbleView === 'function';
-  if (!bubbleOnly && typeof window.huddleView === 'function') {
+  if (!bubbleOnly && !extra && typeof window.huddleView === 'function') {
     hd = window.huddleView({ el, call, toast, sure, panel: false, draw: () => draw(), me: () => sl.K.me, name: (id) => sl.K.people.get(id)?.name || 'Ai đó', chat: (id) => sl.K.chats.get(id), go: (chat) => open('slack', chat) });
     // Outside #app, so no redraw ever cuts the sound or the shared screen.
     document.body.append(hd.bar(), hd.incoming());
@@ -883,20 +913,21 @@
     card: (n) => { const t = taskOf(n); return t ? cardOf(t) : null; },
     place,
     go: (tab, at) => open(tab, at),
-    on, tell, dialog, field, rich, composer, choose, draw: (f) => draw(f), slack: () => sl, part: (k) => addons[k], day, ago, clock,
+    halt, lastStep, on, tell, dialog, field, rich, composer, choose, draw: (f) => draw(f), slack: () => sl, part: (k) => addons[k], day, ago, clock,
   };
   /** The bubble is made the first time the assistant is open, so nothing of it is there before. */
   function startBubble() {
-    if (bv || !on() || typeof window.bubbleView !== 'function') return;
+    if (bv || extra || !on() || typeof window.bubbleView !== 'function') return;
     bv = window.bubbleView(forOthers);
     if (bubbleOnly) { app.replaceChildren(); bv.talk.classList.add('rsp-whole'); document.body.append(bv.talk); app.hidden = true; } else document.body.append(bv.root);
     placed = '';
   }
   /** Made once, just before the first drawing, when everything they may call is in place. */
   function startParts() {
+    if (!bubbleOnly) sp = splitView(forOthers, { pane, extra, link: (to) => location.pathname + '#' + secret + '/' + to });
     if (typeof window.lookView === 'function') lk = window.lookView(forOthers);
     for (const [k, f] of Object.entries({ skills: window.skillsView, brains: window.brainsView, suggest: window.suggestView, jobs: window.jobsView, aide: window.aideView, devices: window.devicesView, twins: window.twinsView })) if (f) addons[k] = f(forOthers) || {};
-    if (typeof window.newsView === 'function') {
+    if (!extra && typeof window.newsView === 'function') {
       nw = window.newsView(forOthers);
       const pill = nw?.pill?.();
       if (pill) sl.addPill(pill);
@@ -1031,7 +1062,8 @@
     }
     if (codeFrame) codeFrame.hidden = mode !== 'code';
     shell.classList.toggle('sl', mode === 'slack');
-    document.title = (n ? `(${n}) ` : '') + 'RSP';
+    document.title = further ? (ui.tab === 'slack' && sl.K.chats.get(at)?.name || (at === 'assistant' ? 'Trợ lý' : TABS.find((t) => t[0] === ui.tab)?.[1]) || 'Slack') + ' · RSP' : (n ? `(${n}) ` : '') + 'RSP';
+    shell.classList.toggle('solo', ui.tab === 'tasks' && at === 'assistant');
     if (mode === 'slack') {
       if (!shell.contains(sl.bar)) shell.append(sl.bar, sl.mid, sl.aside);
       const r = sl.paint(at);
@@ -1053,7 +1085,8 @@
     if (ui.code && !ui.code.busy && ui.code.sig !== codeSig(ui.code.task)) codeLoad();
     const [old, body] = [shell.querySelector(':scope>.list'), shell.querySelector('.main .body')];
     const [listTop, bodyTop] = [stamp.split('/')[0] === ui.tab ? old?.scrollTop ?? 0 : 0, body?.scrollTop ?? 0];
-    const chatty = ui.tab === 'slack' || ui.tab === 'claude' || at === 'assistant' || at == null;
+    // A task that was talked about reads like a chat: from its end, where its card and the box are.
+    const chatty = ui.tab === 'slack' || ui.tab === 'claude' || at === 'assistant' || at == null || ui.tab === 'tasks' && typeof at === 'number' && inBox('task:' + at).length > 0;
     const stick = chatty && (!same || !settled || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 60);
     const typing = document.activeElement?.matches?.('input,textarea,select') ? document.activeElement : null;
     const list = el('div.list', null, LISTS[ui.tab](), ui.tab === 'tasks' ? [sect('Tự động'), flip('Giao 100%', S.settings.full, 'full', 'Ai nhắn riêng hoặc nhắc tên bạn thì trợ lý tự lo hết bằng tên bạn: trả lời, kiểm tra, sửa code, hỏi BA hoặc SID, push nhánh riêng, tạo PR, ghi Jira. Bạn chỉ duyệt code. Merge, deploy và ghi database vẫn hỏi bạn.'), flip('Tự sửa code', S.settings.autopilot, 'autopilot', 'Ai nhờ sửa lỗi thì trợ lý tự sửa trên nhánh riêng rồi báo kết quả. Đẩy lên server vẫn chờ bạn bấm.'),
@@ -1099,6 +1132,7 @@
   // ---- a word on the desktop when something needs the owner and the page is not looked at ----
   const rung = new Set();
   function ring(first) {
+    if (extra) return;
     for (const t of needs()) {
       const k = t.task + ':' + t.rev;
       if (rung.has(k)) continue;
@@ -1120,11 +1154,24 @@
 
   // ---- news ----
   let stopped = false;
+  // A browser opens only six connections to one place, and each page here would hold one while it waits. So only the
+  // first page waits; it rings, and the panes and further windows then ask. Without its ring they wait for themselves.
+  const bell = 'BroadcastChannel' in window ? new BroadcastChannel('dd-news') : null;
+  let rings = 0, heard = 0, woken = null;
+  if (bell && extra) bell.onmessage = (e) => { heard = Date.now(); if (e.data) { rings++; woken?.(); } };
+  async function rung1(seen) {
+    while (rings === seen && Date.now() - heard < 60000 && !stopped) await new Promise((go) => { woken = go; setTimeout(go, 5000); });
+    woken = null;
+  }
   async function run() {
-    let wait = 1000, misses = 0;
+    let wait = 1000, misses = 0, seen = 0;
     while (!stopped) {
       try {
-        const v = await call('state', { have, feed: last, wait: ready && !lost, slack: sl.K.seq }, 45000);
+        const alone = !extra || Date.now() - heard > 60000;
+        if (!alone && ready && !lost) await rung1(seen);
+        seen = rings;
+        const v = await call('state', { have, feed: last, wait: ready && !lost && alone, slack: sl.K.seq }, 45000);
+        if (!extra && !bubbleOnly) bell?.postMessage(!!(v.slack || v.feed.length || Object.keys(v.parts).length));
         const first = !ready;
         skew = v.now - Date.now();
         for (const [name, p] of Object.entries(v.parts)) { have[name] = p.sum; S[name] = p.v; }
@@ -1139,7 +1186,7 @@
         const back = !!lost;
         ready = true; lost = ''; wait = 1000; misses = 0;
         if (bubbleOnly) { /* the bubble alone needs no Slack of its own */ }
-        else if (first || back) sl.load().then(() => { hd?.load([...sl.K.chats.keys()]); if (ui.tab === 'slack') look(); }, () => {});
+        else if (first || back) sl.load().then(() => { sp?.ready(); draw(); hd?.load([...sl.K.chats.keys()]); if (ui.tab === 'slack') look(); }, () => {});
         else { hd?.take(v.slack); sl.take(v.slack); }
         if (first || back || v.slack || v.feed.length || Object.keys(v.parts).length) {
           for (const x of v.feed) if (!first && x.type === 'agenda_fail') toast('Chưa lưu được lịch: ' + x.error);
@@ -1151,6 +1198,7 @@
         }
         if (bv) try { bv.take(); } catch (e) { console.error(e); }
       } catch (e) {
+        if (e instanceof TypeError || e instanceof ReferenceError) console.error(e);
         // One 404 may also be the tunnel's own, just after a change of network.
         if (e.closed && ++misses >= 3) return ended();
         if (!lost) { lost = 'Mất nối với máy tính, đang thử lại. Những gì bạn thấy có thể đã cũ.'; draw(); }

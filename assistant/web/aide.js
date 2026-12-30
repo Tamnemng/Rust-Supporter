@@ -6,7 +6,7 @@
  * talk.js call attach() and head(). aideView is the only name it adds. */
 function aideView(x) {
   const el = x.el, KEY = 'dd-aide', OLD = 'dd-bubble', AT = 'dd-bubble-at', SEEN = 'dd-aide-seen', NS = 'http://www.w3.org/2000/svg';
-  const inBubble = window.RSP?.bubble === true, inApp = !!window.RSP?.ask && !inBubble;
+  const inBubble = window.RSP?.bubble === true || window.RSP?.extra === true, inApp = !!window.RSP?.ask && !inBubble;
   const PLACES = [['bubble', 'Bong bóng nổi'], ['head', 'Nút ở đầu mỗi chat'], ['box', 'Nút trong ô soạn tin'], ['list', 'Dòng trên cùng danh sách chat'], ['edge', 'Thẻ ở mép phải']];
   const KEYS = [['Control+Shift+J', 'Ctrl+Shift+J'], ['Control+Shift+K', 'Ctrl+Shift+K'], ['Control+Shift+Space', 'Ctrl+Shift+Space'], ['Alt+Shift+A', 'Alt+Shift+A']];
   const SHAPES = [['round', 'Tròn'], ['square', 'Vuông bo góc'], ['none', 'Không nền']];
@@ -172,7 +172,7 @@ function aideView(x) {
     zz ||= z;
     if (!w?.swSl || inBubble) return;
     const b = el('button.tb.ad-bb', { type: 'button', hidden: true, onmousedown: (e) => e.preventDefault(), onclick: openAide });
-    w.swSl.after(b);
+    w.wtools.prepend(b);
     boxBtns.add(b);
     paintBox(b, read());
   }
@@ -189,7 +189,7 @@ function aideView(x) {
     // A row at the top of the chat list, in the bar of the Slack part, above its filter.
     const bar = on && v.where.list ? x.slack?.()?.bar : null;
     if (bar) {
-      row ||= el('button.ad-row', { type: 'button', onclick: openAide });
+      row ||= el('button.ad-row', { type: 'button', onclick: () => x.go('tasks', 'assistant') });
       const sig = faceSig(v) + n + v.badge;
       if (row.dataset.sig !== sig) { row.dataset.sig = sig; row.replaceChildren(...x.kids(face(20, v), el('span.ad-rn', null, v.name), count(n, v))); row.setAttribute('aria-label', label(v, n)); }
       const find = bar.querySelector(':scope>.find');

@@ -224,6 +224,32 @@ async fn an_answer_goes_straight_to_its_place_without_the_keyboard() {
 }
 
 #[tokio::test]
+async fn a_chat_that_never_wrote_is_found_and_slack_is_never_typed_into() {
+    let (r, f) = joined("reply").await;
+    // "kho-dev" and "thong-bao" never wrote anything to the owner's computer.
+    let find = |r: &crate::tests::Rig, n: &str| r.app.chat_named(n).unwrap();
+    assert_eq!((find(&r, "kho dev").as_deref(), find(&r, "#thong_bao").as_deref(), find(&r, "Hoa Moi").as_deref()), (Some("kho-dev"), Some("thong-bao"), Some("Hoa Moi")));
+    assert!(find(&r, "Mai").is_none() && find(&r, "không có").is_none());
+    let all = r.app.slack.names("nhắn moi giúp anh");
+    assert!(["kho-dev", "thong-bao", "Hoa Moi"].iter().all(|n| all.iter().any(|x| x == n)), "{all:?}");
+    // The longer name of another group is not taken for it, even when only that one ever wrote.
+    r.app.db().add_message("dept_dev_app", "alo", "in").unwrap();
+    assert!(find(&r, "dev_app").is_none() && find(&r, "dept-dev-app").as_deref() == Some("dept_dev_app"));
+    // A name Slack does not have is said, not looked for with the keyboard.
+    r.phone("p1", json!({"type":"send","cid":"c1","chat":"Ai Do","text":"alo"})).await;
+    assert!(r.sent.lock().unwrap().is_empty() && f.of("chat.postMessage").is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_waits_while_slack_is_away() {
+    let mut r = rig("reply").await;
+    std::sync::Arc::get_mut(&mut r.app).unwrap().cfg.type_into_slack = false;
+    r.toast("Lan Vu", "xong chưa em").await;
+    r.phone("p1", json!({"type":"send","cid":"c1","chat":"Lan Vu","text":"dạ rồi"})).await;
+    assert!(r.sent.lock().unwrap().is_empty() && r.app.db().sends().unwrap().len() == 1);
+}
+
+#[tokio::test]
 async fn a_line_that_breaks_comes_back_and_a_sign_in_that_ended_is_told() {
     let (r, f) = joined("reply").await;
     f.say.send("END".into()).unwrap();
@@ -234,7 +260,6 @@ async fn a_line_that_breaks_comes_back_and_a_sign_in_that_ended_is_told() {
     f.ended.store(true, SeqCst);
     f.say.send("END".into()).unwrap();
     soon("báo chủ", || r.texts().contains("Slack đã đăng xuất")).await;
-    // Then the keyboard does it, as before.
     assert_eq!(r.app.slack.place(&To { name: "Lan Vu".into(), ..Default::default() }), None);
 }
 

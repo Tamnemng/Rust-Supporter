@@ -429,6 +429,38 @@ impl Slack {
         Some(json!({"seq":s.seq,"again":all,"news":if all { vec![] } else { s.news.iter().filter(|x| x.0 > since).map(|x| &x.1).collect() }}))
     }
 
+    /// The chats of Slack by name, newest first, for finding where a message is to go: the conversations the owner is in, and the people
+    /// that `words` name. Empty without Slack.
+    pub fn names(&self, words: &str) -> Vec<String> {
+        let s = self.state();
+        if !s.on {
+            return vec![];
+        }
+        let mut chats: Vec<_> = s.chats.values().filter_map(|c| {
+            let name = if c.kind == "dm" { s.people.get(&c.user).filter(|p| !p.gone).map(|p| p.name.clone())? } else { c.name.clone() };
+            (!name.is_empty()).then_some((c.last.clone(), name))
+        }).collect();
+        chats.sort_by(|a, b| b.cmp(a));
+        let names: Vec<String> = chats.into_iter().map(|c| c.1).collect();
+        let mut out: Vec<String> = names.iter().take(400).cloned().collect();
+        let said = format!(" {} ", words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+        let last = |p: &Person| p.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).rfind(|w| w.chars().count() > 1).map(|w| format!(" {w} "));
+        out.extend(s.people.values().filter(|p| !p.gone && !p.bot && last(p).is_some_and(|w| said.contains(&w))).map(|p| p.name.clone()).take(60));
+        // Two chats of one name: nobody could tell which is meant, so neither is offered.
+        let twice: HashSet<String> = { let mut seen = HashSet::new(); names.into_iter().filter(|n| !seen.insert(n.clone())).collect() };
+        let mut seen = HashSet::new();
+        out.retain(|n| !twice.contains(n) && seen.insert(n.clone()));
+        out
+    }
+
+    /// The one person with exactly this name, whether they ever wrote or not.
+    pub fn person_named(&self, name: &str) -> Option<String> {
+        let s = self.state();
+        let mut hits = s.people.values().filter(|p| s.on && !p.gone && !p.bot && p.is(name.trim()));
+        let one = hits.next()?.name.clone();
+        hits.next().is_none().then_some(one)
+    }
+
     // ---- sending ----
 
     /// Where this would go, or None when it is not certain and the keyboard has to find it.

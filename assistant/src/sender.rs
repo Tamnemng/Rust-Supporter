@@ -141,6 +141,17 @@ fn title(w: HWND) -> String {
     String::from_utf16_lossy(&b[..n as usize])
 }
 
+/// Minimises the window in front when it belongs to this program. True when it did.
+pub fn put_away(program: &str) -> bool {
+    let w = unsafe { GetForegroundWindow() };
+    let there = exe(w).is_some_and(|x| x.eq_ignore_ascii_case(program));
+    if there {
+        let _ = unsafe { ShowWindow(w, SW_MINIMIZE) };
+        ms(300);
+    }
+    there
+}
+
 fn exe(w: HWND) -> Option<String> {
     let mut pid = 0;
     unsafe {

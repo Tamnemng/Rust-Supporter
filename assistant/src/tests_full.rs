@@ -98,6 +98,8 @@ async fn work_goes_from_the_message_to_the_pull_request_without_the_owner() {
     assert_eq!(crate::flow::card(&t)["heading"], "⏳ Đang chờ người ta trả lời");
     assert!(!r.texts().contains("✅ Xong."));
     // It waits, however long nobody writes.
+    // No reminders here: they go out in working hours only, and this runs at any hour.
+    r.app.db().set_meta("nudge_h:1", "0").unwrap();
     r.sql("UPDATE tasks SET updated=updated-9999");
     r.app.tick().await.unwrap();
     assert_eq!(r.app.db().get(id).unwrap().status, "fixed");

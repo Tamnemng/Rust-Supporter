@@ -140,7 +140,7 @@ slackView.data = (z) => {
   let reading = 0;
   function read() {
     const id = x.ui.tab === 'slack' ? K.cur : null, c = K.chats.get(id), t = K.talks[id], last = t?.items.at(-1)?.ts;
-    if (!K.on || document.hidden || !c?.unread || !last || t.newer || K.hold === id || newer(c.last, last)) return;
+    if (!K.on || document.hidden || x.pane && !document.hasFocus() || !c?.unread || !last || t.newer || K.hold === id || newer(c.last, last)) return;
     c.unread = false; c.n = 0; c.read = last;
     clearTimeout(reading);
     reading = setTimeout(() => ask({ what: 'mark', chat: id, ts: last }).catch(() => {}), 800);
@@ -152,6 +152,7 @@ slackView.data = (z) => {
     ask({ what: 'mark', chat: id, ts: last }).catch(() => {});
     x.draw();
   }
+  if (x.pane) addEventListener('focus', () => read());
   document.addEventListener('visibilitychange', () => { read(); if (!document.hidden) x.draw(); });
 
   // ---- messages, fetched as they are needed ----
@@ -302,7 +303,7 @@ slackView.data = (z) => {
     // Another chat opens with its box set to Slack again.
     z.aiReset?.(id);
     if (!id) return;
-    K.last = id; keep.setItem('dd-sl-last', id);
+    K.last = id; if (!x.extra) keep.setItem('dd-sl-last', id);
     K.recent = [id, ...K.recent.filter((r) => r !== id)].slice(0, 20);
   }
 

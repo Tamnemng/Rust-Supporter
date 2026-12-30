@@ -11,12 +11,26 @@ slackView.write = (z) => {
   const draftCount = () => Object.values(drafts).filter((d) => d?.text?.trim()).length;
   const CMDS = [['/remind', 'Hẹn nhắc'], ['/status', 'Đặt trạng thái'], ['/away', 'Đổi vắng mặt'], ['/dnd', 'Tạm dừng thông báo'], ['/msg', 'Nhắn riêng'], ['/invite', 'Mời vào kênh'], ['/topic', 'Đặt chủ đề'], ['/leave', 'Rời kênh'], ['/me', 'Tin kiểu hành động'], ['/shrug', '¯\\_(ツ)_/¯']];
   const writers = new Map();
+  const fillTools = (n, ...kids) => { n.append(...kids.flat(9).filter((k) => k != null && k !== false)); return n; };
   let fmtOn = localStorage.getItem('dd-fmt') !== '0';
   // What is written for the assistant is kept apart from the Slack drafts: it never goes to Slack and is not counted there.
   let aiDrafts = {};
   try { aiDrafts = JSON.parse(keep.getItem('dd-ai-drafts') || '{}'); } catch { /* none kept */ }
   let aiSaving = 0;
   const aiStore = () => { clearTimeout(aiSaving); aiSaving = setTimeout(() => keep.setItem('dd-ai-drafts', JSON.stringify(aiDrafts)), 400); };
+  // The same drafts are open in other windows and panes: what was typed or sent there is taken over here, but never under
+  // the owner's hands.
+  addEventListener('storage', (e) => {
+    if (e.key !== 'dd-drafts' && e.key !== 'dd-ai-drafts') return;
+    let v = {};
+    try { v = JSON.parse(e.newValue || '{}'); } catch { return; }
+    const ai = e.key === 'dd-ai-drafts', old = ai ? aiDrafts : drafts;
+    for (const [k, w] of writers) {
+      const t = ai ? w.node.querySelector('.aibox .ta') : w.ta, word = (ai ? v[k] : v[k]?.text) || '';
+      if (t === document.activeElement && document.hasFocus()) { if (old[k]) v[k] = old[k]; else delete v[k]; } else if (t.value !== word) t.value = word;
+    }
+    if (ai) aiDrafts = v; else { drafts = v; z.paintBar(); }
+  });
   const CHIPS = [['handle', 'Xử lý case này'], ['draft', 'Soạn câu trả lời'], ['check', 'Kiểm tra giúp'], ['note', 'Ghi chú']];
   const LEAD = { handle: 'Xử lý case này', draft: 'Soạn câu trả lời, đưa tôi xem trước', check: 'Kiểm tra giúp rồi trả lời' };
   const FULL = 'Giao 100%: tự làm tới cùng, tự nhắn người ta khi chưa rõ, tôi chỉ duyệt code.';
@@ -39,11 +53,15 @@ slackView.write = (z) => {
     const send = el('button.send', { type: 'button', title: 'Gửi (Enter)', 'aria-label': 'Gửi', onclick: () => go() }, '➤');
     const later = z.can('schedule') ? el('button.sched', { type: 'button', title: 'Hẹn giờ gửi', 'aria-label': 'Hẹn giờ gửi', onclick: (e) => schedMenu(e.currentTarget) }, glyph('caret', 14)) : null;
     const who = c ? (c.kind === 'dm' || c.kind === 'group' ? c.name : '#' + c.name) : 'người trong chat';
-    const swSl = el('button.tb.aisw', { type: 'button', hidden: !z.on(), 'aria-pressed': 'false', title: 'Dặn trợ lý thay vì nhắn Slack (Ctrl+J)', 'aria-label': 'Chuyển sang dặn trợ lý (Ctrl+J)', onmousedown: (e) => e.preventDefault(), onclick: () => setMode('ai') }, '🤖');
+    // Whom the box speaks to, in sight above it. Only with the assistant there; else the box is Slack's alone.
+    const tab = (m, word, tip) => el('button.wtab', { type: 'button', 'aria-pressed': String(m === 'sl'), title: tip, onmousedown: (e) => e.preventDefault(), onclick: () => { setMode(m); if (w.mode === m) (m === 'ai' ? aiTa : ta).focus(); } }, word, m === 'ai' ? el('kbd', null, 'Ctrl+J') : null);
+    const tSl = tab('sl', 'Slack', 'Nhắn ' + who), tAi = tab('ai', '🤖 Trợ lý', 'Dặn trợ lý, ' + who + ' không thấy (Ctrl+J)');
+    const swSl = el('div.wtabs', { role: 'group', 'aria-label': 'Nhắn cho ai', hidden: !z.on() }, tSl, tAi);
+    const wtools = el('div.wtools', null);
     const wbox = el('div.wbox', null, fmt, att, ta,
       // In a thread: its own line above the tools, so the row of tools is never squeezed.
       also ? el('label.also.line', null, also, 'Cũng gửi vào kênh') : null,
-      el('div.wtools', null, swSl, tool('plus', 'Gửi file', () => file.click()), tool('', 'Hiện hoặc ẩn thanh định dạng', () => toggleFmt(), 'Aa'), tool('emoji', 'Chèn emoji', () => z.emojis((n) => insert(K.custom[n] && !K.emoji?.has(n) ? ':' + n + ': ' : z.emojiText(n)))),
+      fillTools(wtools, tool('plus', 'Gửi file', () => file.click()), tool('', 'Hiện hoặc ẩn thanh định dạng', () => toggleFmt(), 'Aa'), tool('emoji', 'Chèn emoji', () => z.emojis((n) => insert(K.custom[n] && !K.emoji?.has(n) ? ':' + n + ': ' : z.emojiText(n)))),
         tool('', 'Nhắc tên ai đó', () => { insert((/\S$/.test(ta.value.slice(0, ta.selectionStart)) ? ' ' : '') + '@'); suggest(); }, '@'),
         el('span.grow'), el('div.sendg', null, send, later)));
     // ---- the box for the assistant: its own text, its own keys, and no way from it to Slack ----
@@ -52,12 +70,11 @@ slackView.write = (z) => {
     const aiTa = el('textarea.ta', { rows: 1, value: aiDrafts[k] || '', placeholder: 'Dặn trợ lý về cuộc trò chuyện này…', 'aria-label': 'Dặn trợ lý về cuộc trò chuyện này', 'aria-describedby': hintId, spellcheck: true });
     const fullTick = el('input', { type: 'checkbox' });
     const picks = el('span.aipk', { 'aria-live': 'polite' });
-    const swAi = el('button.tb.aisw', { type: 'button', 'aria-pressed': 'true', title: 'Quay lại nhắn ' + who + ' (Ctrl+J)', 'aria-label': 'Đang dặn trợ lý. Quay lại nhắn ' + who + ' (Ctrl+J)', onmousedown: (e) => e.preventDefault(), onclick: () => setMode('sl') }, '🤖');
     const aiBox = el('div.wbox.aibox', { hidden: true }, aiTa,
       el('div.aichips', { role: 'group', 'aria-label': 'Việc nhanh cho trợ lý' }, CHIPS.map(([kind, word]) => el('button.aichip', { type: 'button', onclick: () => aiGo(kind) }, word))),
-      el('div.wtools', null, swAi, picks, el('label.also', null, fullTick, 'Giao 100%'), el('span.grow'), el('button.aigo', { type: 'button', title: 'Giao cho trợ lý (Enter)', onclick: () => aiGo('') }, 'Giao')));
-    const node = el('div.wr', { role: 'group', 'aria-label': 'Soạn tin' }, sg, aiHint, wbox, aiBox, file);
-    const w = { node, ta, fmt, chat, thread, mode: 'sl', picked: new Set(), swSl };
+      el('div.wtools', null, picks, el('label.also', null, fullTick, 'Giao 100%'), el('span.grow'), el('button.aigo', { type: 'button', title: 'Giao cho trợ lý (Enter)', onclick: () => aiGo('') }, 'Giao')));
+    const node = el('div.wr', { role: 'group', 'aria-label': 'Soạn tin' }, sg, aiHint, swSl, wbox, aiBox, file);
+    const w = { node, ta, fmt, chat, thread, mode: 'sl', picked: new Set(), swSl, wtools };
     writers.set(k, w);
     // The parts that add to the box: suggestions under the text, the assistant's own button in the tools.
     for (const p of ['suggest', 'aide']) try { x.part?.(p)?.attach?.(w, z, wbox); } catch (e) { console.error(e); }
@@ -69,6 +86,7 @@ slackView.write = (z) => {
       const ai = m === 'ai';
       wbox.hidden = ai; aiBox.hidden = aiHint.hidden = !ai;
       node.classList.toggle('ai', ai);
+      tSl.setAttribute('aria-pressed', String(!ai)); tAi.setAttribute('aria-pressed', String(ai));
       node.setAttribute('aria-label', ai ? 'Dặn trợ lý' : 'Soạn tin');
       sg.hidden = true; hits = [];
       if (!ai) { w.picked.clear(); fullTick.checked = false; }
@@ -83,7 +101,7 @@ slackView.write = (z) => {
     w.set = setMode; w.count = count;
     count();
 
-    const fitOf = (t) => { t.style.height = 'auto'; t.style.height = Math.min(Math.round(innerHeight * 0.4), t.scrollHeight) + 'px'; };
+    const fitOf = (t) => x.grow(t, Math.round(innerHeight * 0.4), node);
     const fit = () => fitOf(ta);
     requestAnimationFrame(fit);
     const keepDraft = () => {

@@ -16,7 +16,7 @@ const SIGNED_OUT: &str = "Claude Code chưa đăng nhập";
 /// The owner took Claude Code off reading messages, and no other AI can.
 const NO_AI: &str = "Chưa có AI nào sẵn sàng đọc tin";
 /// Orders that an ordinary Slack client gives too, or that only keep the phone in step. They work in every state.
-const PLAIN: [&str; 6] = ["ping", "watch", "sync", "send", "cancel", "hello"];
+const PLAIN: [&str; 7] = ["halt", "ping", "watch", "sync", "send", "cancel", "hello"];
 /// What the phone asks for to fill a screen of the assistant. Without it there is nothing to show, and nothing to say.
 const QUIET: [&str; 6] = ["sessions", "session_log", "usage", "memory", "rights", "helpers"];
 /// Claude's own window for signing in.

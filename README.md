@@ -16,7 +16,7 @@
 
 ## What it does
 
-**Without an AI connected, RSP is a Slack client.** Channels, direct messages, threads, activity, files, huddles, search, emoji. You choose what the left rail shows, the colours and the wallpaper.
+**Without an AI connected, RSP is a Slack client.** Channels, direct messages, threads, activity, files, huddles, search, emoji. You choose what the left rail shows, the colours and the wallpaper. Open chats side by side (Ctrl+click) or in more windows (Ctrl+Shift+N).
 
 **With an AI connected, it also has an assistant that:**
 
@@ -24,7 +24,7 @@
 - **Suggests replies as you type.** Tab takes the suggestion. Nothing is sent by itself unless you switched that on for the chat.
 - **Does the work.** Answers questions from the code, fixes bugs on a separate branch, opens pull requests, and clicks and types on the screen.
 - **Takes a job over completely.** When something is unclear it asks the right person, sleeps while it waits, and goes on when they answer. You only review the code.
-- **Runs several jobs at once,** up to six, on one board.
+- **Runs several jobs at once,** up to six, on one board. A Stop button halts any of them and keeps what is done.
 - **Learns how you work.** Teach it a skill through an interview, or bring your Claude Code skills along.
 
 **It still asks you** before it merges, deploys, writes to a database, pushes to a shared branch or deletes something hard to get back. You set what each person may ask for and which repositories it may touch.

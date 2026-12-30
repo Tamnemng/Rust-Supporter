@@ -78,7 +78,7 @@ async fn nobody_else_gets_in() {
     // The page has no key in it and lets no foreign script run.
     let page = http.get(&base).send().await.unwrap();
     let rule = page.headers()["content-security-policy"].to_str().unwrap().to_string();
-    assert!(rule.starts_with("default-src 'none'; script-src 'sha256-") && rule.contains("frame-ancestors 'none'") && !rule.contains("unsafe"));
+    assert!(rule.starts_with("default-src 'none'; script-src 'sha256-") && rule.contains("frame-ancestors 'self'") && !rule.contains("unsafe"));
     assert_eq!((page.headers()["referrer-policy"].to_str().unwrap(), page.headers()["cache-control"].to_str().unwrap()), ("no-referrer", "no-store"));
     let html = page.text().await.unwrap();
     assert!(html.contains("<title>RSP") && !html.contains(&KEY.text()) && !html.contains("{{"));

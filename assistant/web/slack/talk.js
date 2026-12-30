@@ -371,7 +371,9 @@ slackView.conv = (z) => {
     p.tabs = el('div.tabs', { role: 'tablist', 'aria-label': 'Phần của chat' });
     p.top = el('div.sent'); p.bottom = el('div.sent');
     p.held = el('div.held'); p.typing = el('p.typing', { 'aria-live': 'polite' });
-    p.body = el('div.mbody.talkground', { onscroll: () => { newestBtn(p); stuckDays(p); } }, p.top, p.st.list, p.bottom, p.held, p.typing);
+    p.body = el('div.mbody.talkground', { onscroll: () => { p.low = p.body.scrollHeight - p.body.scrollTop - p.body.clientHeight < 60; newestBtn(p); stuckDays(p); } }, p.top, p.st.list, p.bottom, p.held, p.typing);
+    // The box below grows and shrinks; who reads the end stays at the end.
+    if (window.ResizeObserver) new ResizeObserver(() => { if (p.low) p.body.scrollTop = p.body.scrollHeight; }).observe(p.body);
     p.alt = el('div.alt', { hidden: true });
     p.newest = el('button.newest', { type: 'button', hidden: true, onclick: () => toNewest(chat) }, '↓ Tới tin mới nhất');
     p.node = el('section.conv', null, p.head, p.tabs, p.body, p.alt, p.newest, z.writer(chat, ''));
@@ -405,6 +407,7 @@ slackView.conv = (z) => {
       el('div.hr', null,
         c.members ? el('button.mem', { type: 'button', title: 'Thành viên', 'aria-label': c.members + ' thành viên', onclick: () => info('members') }, glyph('team', 16), String(c.members)) : null,
         hb, adds,
+        x.pane ? null : ib('split', 'Mở bên cạnh (Ctrl+\\)', () => x.beside(c.id)),
         ib('search', 'Tìm trong chat này', () => z.find('all', `in:${c.kind === 'dm' ? '@' + (K.people.get(c.user)?.name || c.name) : '#' + c.name} `)),
         aiOn ? el('button.ib.nsw', { type: 'button', role: 'switch', 'aria-checked': String(off), 'aria-label': 'Ẩn ghi chú trợ lý', title: off ? 'Đang ẩn ghi chú trợ lý. Bấm để hiện' : 'Ẩn ghi chú trợ lý', onclick: () => z.setNotesOff(!off) }, glyph(off ? 'eyeoff' : 'eye', 18)) : null,
         aiOn ? el('button.aibtn' + (n ? '.hot' : ''), { type: 'button', 'aria-pressed': String(ai), title: 'Trợ lý cho chat này', onclick: () => { K.side = ai ? null : { chat: c.id, ai: true }; x.draw(); } }, '🤖 Trợ lý', n ? el('span.badge', { 'aria-label': n + ' việc chờ bạn' }, String(n)) : null) : null,

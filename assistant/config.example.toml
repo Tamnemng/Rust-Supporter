@@ -25,6 +25,7 @@ relay_per_day = 250      # số tin tối đa mỗi ngày qua ntfy.sh (mức mi�
 max_triage_per_day = 500 # quá số này chỉ báo tin, không gọi Claude
 max_auto_per_chat = 100  # số câu tự trả lời tối đa mỗi ngày cho một người
 answer_questions = false # true: hỏi về code, logic trong chat riêng thì đọc code rồi trả lời luôn
+type_into_slack = false # true: chưa nối Slack trong RSP thì gõ câu trả lời vào app Slack bằng bàn phím
 max_budget_usd = 3.0     # trần cho mỗi lần gọi Claude
 fix_minutes = 20
 # model = "sonnet"       # bỏ trống = model mặc định của Claude Code

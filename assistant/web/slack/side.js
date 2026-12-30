@@ -11,7 +11,7 @@ slackView.side = (z) => {
     update: 'M12 4v11|M7 10l5 5 5-5|M5 20h14', plus: 'M12 5v14|M5 12h14', moon: 'M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z', back: 'M15 6l-6 6 6 6', fwd: 'M9 6l6 6-6 6',
     clock: 'M12 7v5l3 2|M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z|M20 20l-4-4',
     help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z|M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7|M12 17h.01', filter: 'M4 6h16|M7 12h10|M10 18h4',
-    compose: 'M4 20h4L19 9l-4-4L4 16z|M14 6l4 4', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z', dots: 'M5 12h.01|M12 12h.01|M19 12h.01',
+    split: 'M4 5h16v14H4z|M12 5v14', compose: 'M4 20h4L19 9l-4-4L4 16z|M14 6l4 4', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z', dots: 'M5 12h.01|M12 12h.01|M19 12h.01',
     lock: 'M7 11h10v9H7z|M9 11V8a3 3 0 0 1 6 0v3', forward: 'M14 5l6 6-6 6|M20 11H9a5 5 0 0 0-5 5v3', emoji: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z|M8.5 14a4 4 0 0 0 7 0|M9 9.5h.01|M15 9.5h.01',
     thread: 'M4 5h16v11h-7l-5 4v-4H4z', close: 'M6 6l12 12|M18 6L6 18', caret: 'M8 10l4 4 4-4',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z|M3 3l18 18',
@@ -87,6 +87,7 @@ slackView.side = (z) => {
   function chatMenu(c, at) {
     const d = direct(c), can = z.can;
     menu(at, [
+      ['Mở bên cạnh', () => x.beside(c.id), { key: 'Ctrl+bấm' }], ['Mở cửa sổ riêng', () => x.windowed(c.id)], '-',
       ['Đánh dấu đã đọc', () => z.markRead(c.id)],
       can('star') ? [c.star ? 'Bỏ gắn sao' : 'Gắn sao', () => star(c)] : null,
       can('mute') ? [c.muted ? 'Bật lại thông báo' : 'Tắt thông báo', () => mute(c)] : null,
@@ -114,7 +115,7 @@ slackView.side = (z) => {
   const go = (k) => {
     if (k === 'home') return x.open('slack', wide() && K.last && K.chats.has(K.last) ? K.last : null);
     // Always in sight, so people find it: the talk with the assistant, or first the way to connect it.
-    if (k === 'aide') return z.on() && x.assistant?.() ? undefined : z.settings('aide');
+    if (k === 'aide') return z.on() ? x.open('tasks', 'assistant') : z.settings('aide');
     if (VIEWS.has(k)) return x.open('slack', k);
     x.open(k, null);
   };
@@ -207,7 +208,7 @@ slackView.side = (z) => {
   if (window.ResizeObserver) new ResizeObserver(() => fitRail()).observe(rail);
   function railPaint() {
     const s = x.status(), here = x.ui.tab, at = x.ui.at.slack, tabs = x.tabs();
-    const cur = here === 'slack' ? (VIEWS.has(at) ? at : 'home') : here;
+    const cur = here === 'slack' ? (VIEWS.has(at) ? at : 'home') : here === 'tasks' && x.ui.at.tasks === 'assistant' ? 'aide' : here;
     const count = {
       tasks: s.needs, threads: K.threadsN || 0, drafts: 0,
       dms: [...K.chats.values()].filter((c) => (c.kind === 'dm' || c.kind === 'group') && c.unread && !c.muted).length,
@@ -242,6 +243,7 @@ slackView.side = (z) => {
     menu(at, [K.team || 'Slack',
       ['Lọc: chỉ chưa đọc', () => { K.only = !K.only; x.draw(); }, { check: !!K.only }],
       z.can('create') ? ['Tạo kênh', () => z.createChannel()] : null, z.can('browse') ? ['Tìm kênh để vào', () => z.browse()] : null,
+      ['Mở cửa sổ mới', () => x.windowed(''), { key: 'Ctrl+Shift+N' }],
       ['Cài đặt', () => z.settings()], '-', ['Thôi nối Slack', () => z.signOut(), { bad: true }]], 'Workspace');
   }
   const plusMenu = (at) => menu(at, [['Tin nhắn mới', () => z.compose()], z.can('create') ? ['Tạo kênh', () => z.createChannel()] : null, z.can('browse') ? ['Tìm kênh để vào', () => z.browse()] : null], 'Mới');
@@ -376,7 +378,8 @@ slackView.bar = (z) => {
     const had = r?.node.contains(document.activeElement), tab = r?.node.querySelector('.ch')?.tabIndex ?? -1;
     const label = z.title(c) + (un ? ', chưa đọc' : '') + (men ? `, ${men} nhắc tên` : '') + (c.muted ? ', đã tắt thông báo' : '') + (draft ? ', có bản nháp' : '') + (n ? `, ${n} việc của trợ lý chờ bạn` : '');
     const kids = [el('button.ch' + (un ? '.un' : '') + (men ? '.men' : '') + (c.muted ? '.mu' : ''), { type: 'button', tabIndex: tab, 'aria-label': label, 'aria-current': cur ? 'page' : null, 'data-c': c.id,
-      onclick: () => x.open('slack', c.id), oncontextmenu: (e) => { e.preventDefault(); z.chatMenu(c, e); } },
+      draggable: true, onclick: (e) => e.ctrlKey || e.metaKey ? x.beside(c.id) : x.open('slack', c.id), onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); x.beside(c.id); } },
+      oncontextmenu: (e) => { e.preventDefault(); z.chatMenu(c, e); } },
       sign(c, p), el('span.nm', null, c.name), p?.emoji ? el('span.se', null, z.icon(String(p.emoji).replace(/:/g, ''))) : null, draft && !cur ? el('span.dr', null, glyph('compose', 14)) : null,
       n ? el('span.ai', { title: n + ' việc của trợ lý chờ bạn' }, '🤖' + n) : null, men ? el('span.badge.red', null, String(men)) : null),
       el('button.dots', { type: 'button', tabIndex: -1, title: 'Thêm', 'aria-label': 'Thêm cho ' + c.name, onclick: (e) => z.chatMenu(c, e.currentTarget) }, glyph('dots', 16))];

@@ -72,6 +72,7 @@ pub async fn rig(kind: &'static str) -> Rig {
     let data = tmp.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     let cfg = Config {
+        type_into_slack: true,
         repo_roots: vec![tmp.path().join("root")],
         debounce_secs: 0,
         ignore: vec!["#random".into()],
@@ -3183,4 +3184,27 @@ async fn urgent_work_is_marked_and_the_owner_is_reminded_once() {
     // By night nobody is disturbed.
     assert_eq!(first, usize::from(("08:00".."21:31").contains(&&day[..5])), "{day}");
     assert!(r.app.db().nudges().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_owner_can_stop_a_run_and_go_on_later() {
+    let r = rig("session").await;
+    r.toast("Lan Vu", "gửi PR dùm").await;
+    let app = r.app.clone();
+    let run = tokio::spawn(async move { app.on_phone(json!({"id":"1","type":"text","task":1,"text":"CHỜ THÊM, LÀM LUÔN"})).await });
+    r.phone("w", json!({"type":"watch","task":1})).await;
+    r.steps_seen().await;
+    // Without a number only the owner's own requests stop.
+    r.phone("2", json!({"type":"halt"})).await;
+    assert_eq!(r.task().status, "fixing");
+    r.phone("3", json!({"type":"text","task":1,"text":"Dừng lại!"})).await;
+    tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap().unwrap();
+    let t = r.task();
+    assert!(t.status == "asking" && t.question.contains("Đã dừng"), "{} {}", t.status, t.question);
+    assert!(r.app.sessions.running.lock().unwrap().is_empty() && r.app.ends.lock().unwrap().is_empty());
+    // Nothing runs: a second tap changes nothing, and the task takes the next word.
+    r.phone("4", json!({"type":"halt","task":1})).await;
+    assert_eq!(r.task().rev, t.rev);
+    r.phone("5", json!({"type":"text","task":1,"text":"kết thúc"})).await;
+    assert_eq!(r.task().status, "closed");
 }

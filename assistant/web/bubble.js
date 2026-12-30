@@ -185,15 +185,16 @@ function bubbleView(x) {
   const title = el('h2.bt-title', { id: 'bt' + Math.random().toString(36).slice(2) }, 'Trợ lý');
   const shut = el('button.ib.bt-shut', { type: 'button', 'aria-label': 'Đóng (Esc)', title: 'Đóng (Esc)', onclick: () => close(true) }, '✕');
   const log = el('div.bt-log', { role: 'log', 'aria-label': 'Trò chuyện với trợ lý', 'aria-live': 'polite' });
+  const nowBox = el('div.bt-now');
   const asks = el('div.bt-asks');
-  const scroll = el('div.bt-body', null, log, asks);
+  const scroll = el('div.bt-body', null, nowBox, asks, log);
   const chipWords = el('span.bt-chipw');
   const chip = el('span.bt-chip', { hidden: true }, chipWords,
     el('button.bt-chipx', { type: 'button', 'aria-label': 'Không gửi kèm nơi đang xem', title: 'Không gửi kèm', onclick: () => { dropped = here; paintChip(); box.focus(); } }, '✕'));
-  const box = el('textarea.bt-box', { rows: 2, placeholder: 'Nhắn trợ lý…', 'aria-label': 'Nhắn trợ lý' });
+  const box = el('textarea.bt-box', { rows: 2, placeholder: 'Giao nhanh một việc…', 'aria-label': 'Nhắn trợ lý' });
   const go = el('button.btn.go.bt-go', { type: 'button', onclick: () => sendNow() }, 'Gửi');
   const talk = el('section.bubtalk' + (full ? '.full.on' : ''), { role: full ? 'main' : 'dialog', 'aria-labelledby': title.id, hidden: !full },
-    el('div.bt-head', null, title, full ? null : shut),
+    el('div.bt-head', null, title, el('button.btn.bt-page', { type: 'button', title: 'Mở trang nhắn tin với trợ lý', onclick: () => page('assistant') }, 'Mở trang chat'), full ? null : shut),
     scroll,
     el('div.bt-foot', null, chip, el('div.bt-row', null, box, go)));
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendNow(); } });
@@ -207,13 +208,13 @@ function bubbleView(x) {
   }
 
   // Words sent from here that the computer has not repeated yet.
-  let pending = [];
+  let pending = [], said0 = null;
   async function sendNow() {
     const text = box.value.trim();
     if (!text) return;
     const where = here && here !== dropped ? here : null, last = Math.max(0, ...(st().feed || []).map((v) => v.n || 0));
     const p = { text, at: Date.now(), last };
-    pending.push(p);
+    pending.push(p); said0 ??= last;
     box.value = ''; box.style.height = '';
     paintTalk(true);
     let ok;
@@ -223,17 +224,38 @@ function bubbleView(x) {
   }
 
   let sig = '', askSig = '';
+  /** A place of the page: here, or in the window when this stands alone beside the bubble. */
+  function page(at) {
+    if (full) { x.ask?.('go', { to: 'tasks/' + at }); x.ask?.('close'); return; }
+    close(false); x.go?.('tasks', at);
+  }
+  // What it does now, and what it finished last: this is what the bubble is for.
+  let nowSig = '';
+  function paintNow() {
+    const all = st().tasks || [], busy = all.filter((t) => t.status === 'fixing' || t.status === 'triaging'), done = all.filter((t) => t.status === 'fixed' || t.status === 'closed').sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 3);
+    const step = (t) => x.lastStep?.(t.task) || trim(t.heading);
+    const s = JSON.stringify([busy.map((t) => [t.task, t.title, step(t)]), done.map((t) => [t.task, t.title, t.heading])]);
+    if (s === nowSig || nowBox.contains(document.activeElement)) return;
+    nowSig = s;
+    const row = (t, busyNow) => el('div.bt-row1', null, busyNow ? el('span.spin', { 'aria-hidden': 'true' }) : null,
+      el('button.t', { type: 'button', title: 'Mở việc này', onclick: () => page(t.task) }, el('b', null, t.title || 'Đang xem tin…'), el('span', null, busyNow ? step(t) : trim(t.heading) + (t.at ? ' · ' + clock(t.at) : ''))),
+      busyNow ? el('button.btn.bad', { type: 'button', onclick: (e) => { e.currentTarget.blur(); x.halt?.(t.task); } }, 'Dừng') : null);
+    nowBox.replaceChildren(el('h3.bt-sect', null, busy.length ? 'Đang làm · ' + busy.length : 'Đang rảnh'), ...busy.map((t) => row(t, true)),
+      ...(done.length ? [el('h3.bt-sect', null, 'Vừa xong'), ...done.map((t) => row(t, false))] : []));
+  }
   function line(v) {
     if (v.type === 'me') return v.action ? null : el('div.bt-msg.me', null, el('div.bt-txt', null, v.text), el('span.bt-when', null, v.state || clock(v.at)));
     if (v.type === 'events') { const s = (v.items || []).at(-1); return s ? el('div.bt-step', null, '● ' + trim(s.text).replace(/\s+/g, ' ').slice(0, 120)) : null; }
     const text = v.type === 'fail' ? '⚠️ Chưa gửi được: ' + (v.error || '') : v.text || v.error || '';
     if (!text) return null;
     return el('div.bt-msg' + (/^⚠/.test(text) ? '.warn' : ''), null, el('div.bt-txt', null, trim(text)),
-      el('span.bt-when', null, clock(v.at), v.task > 0 ? [' · ', el('button.link', { type: 'button', onclick: () => x.go?.('tasks', v.task) }, 'Việc #' + v.task)] : null));
+      el('span.bt-when', null, clock(v.at), v.task > 0 ? [' · ', el('button.link', { type: 'button', onclick: () => page(v.task) }, 'Việc #' + v.task)] : null));
   }
   function paintTalk(down) {
     if (!talk.classList.contains('on')) return;
-    const all = rows().slice(-60);
+    paintNow();
+    // Of the talk only what came since something was sent from here; all of it stands on the assistant's page.
+    const all = said0 == null ? [] : rows().filter((v) => (v.n || 0) > said0).slice(-30);
     pending = pending.filter((p) => !all.some((v) => v.type === 'me' && (v.n || 0) > p.last && v.text === p.text));
     // Steps in a row are shown as their last one.
     const shown = all.filter((v, i) => v.type !== 'events' || all[i + 1]?.type !== 'events');
@@ -244,8 +266,8 @@ function bubbleView(x) {
     if (s !== sig) {
       sig = s;
       const kids = [...shown, ...extra].map(line).filter(Boolean);
-      log.replaceChildren(...(kids.length ? kids : [el('p.bt-empty', null, hello || 'Nhắn việc bạn muốn làm. Trợ lý biết bạn đang xem gì.')]));
-      if (busy) log.append(el('p.bt-empty', { role: 'status' }, name + ' đang làm…'));
+      log.replaceChildren(...(kids.length ? kids : hello ? [el('p.bt-empty', null, hello)] : []));
+      if (busy && kids.length) log.append(el('p.bt-empty', { role: 'status' }, name + ' đang làm…'));
     }
     // What waits for the owner, with its buttons. Not drawn anew while a finger or the focus is in it.
     const need = needs(), a = JSON.stringify(need.map((t) => [t.task, t.rev, t.status, t.buttons]));
@@ -253,7 +275,7 @@ function bubbleView(x) {
       askSig = a;
       asks.replaceChildren(...(need.length ? [el('h3.bt-sect', null, 'Chờ bạn quyết · ' + need.length), ...need.map((t) => x.card?.(t)).filter(Boolean)] : []));
     }
-    if (down || low) scroll.scrollTop = scroll.scrollHeight;
+    if (said0 != null && (down || low)) scroll.scrollTop = scroll.scrollHeight;
   }
 
   /** Beside the bubble, inside the window. */
@@ -279,7 +301,7 @@ function bubbleView(x) {
     root.classList.add('open');
     moved_();
     near();
-    sig = ''; askSig = '';
+    sig = ''; askSig = ''; nowSig = ''; said0 = null;
     paintTalk(true);
     box.focus({ preventScroll: true });
   }

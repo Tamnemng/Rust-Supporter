@@ -275,10 +275,9 @@ impl Claude {
                 c.args(["--permission-mode", "acceptEdits"]).args(["--allowedTools", "WebSearch,WebFetch"]);
             }
             Mode::Desktop => {
-                let mcp = json!({"mcpServers":{"deskdive":{"command":self.deskdive,"args":["mcp"],"env":{"DESKDIVE_OWNER_REVIEW":way}}}});
                 // A step may wait for the owner's answer.
                 c.env("MCP_TOOL_TIMEOUT", "900000");
-                c.args(["--mcp-config", &mcp.to_string()]).args(["--allowedTools", "mcp__deskdive"]);
+                c.args(["--mcp-config", way]).args(["--allowedTools", "mcp__deskdive"]);
             }
         }
         if mode == Mode::Judge {
