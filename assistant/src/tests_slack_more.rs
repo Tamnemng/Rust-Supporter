@@ -36,6 +36,20 @@ pub fn more(method: &str, a: &HashMap<String, String>, base: &str) -> Option<Val
         "saved.list" => json!({"ok":true,"saved_items":[{"item_id":"CDEV","item_type":"message","ts":"9.000001","state":"in_progress","date_due":1800000000},
             {"item_id":"CDEV","item_type":"message","ts":"9.000002","state":"completed","date_due":0},{"item_id":"CDEV","item_type":"message","ts":"9.000003","state":"archived"}]}),
         "files.list" => json!({"ok":true,"files":[file],"paging":{"page":1,"pages":2}}),
+        // FSLOW is not ready the first two times it is asked about; FPIC is.
+        "files.info" => {
+            let id = get("file");
+            static SLOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            if id == "FSLOW" && SLOW.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                return Some(json!({"ok":true,"file":{"id":"FSLOW","mode":"file_access","file_access":"check_file_info"}}));
+            }
+            if !matches!(id, "FSLOW" | "FPIC") {
+                return Some(json!({"ok":false,"error":"file_not_found"}));
+            }
+            json!({"ok":true,"file":{"id":id,"name":"anh.png","mimetype":"image/png","size":2000,"url_private":format!("{base}/anh"),"thumb_360":format!("{base}/anh"),"thumb_360_w":360,"thumb_360_h":240,
+                "shares":{"public":{"CDEV":[{"ts":"300.000001"}]}}}})
+        }
+        "files.getUploadURLExternal" => json!({"ok":true,"upload_url":format!("{base}/up/{}", get("filename").len()),"file_id":format!("FUP{}", get("filename").chars().filter(char::is_ascii_alphanumeric).collect::<String>())}),
         "search.files" => json!({"ok":true,"files":{"matches":[file],"paging":{"page":1,"pages":1}}}),
         "search.messages" => json!({"ok":true,"messages":{"total":41,"paging":{"pages":2},"matches":[{"ts":"300.000001","user":"UMINH","text":"<@UME> xem đơn này","channel":{"id":"CDEV"},
             "permalink":"https://kho.slack.com/archives/CDEV/p300000001?thread_ts=299.000001&cid=CDEV"}]}}),

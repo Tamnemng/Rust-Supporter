@@ -103,14 +103,15 @@ slackView.talk = (z) => {
   }
 
   // ---- pictures, with a viewer that zooms, steps and downloads ----
-  const isPic = (f) => f.type?.startsWith('image/') && f.thumb;
+  // A picture without a small copy shows itself, up to 10 MB; one Slack is still preparing waits in a box of its size.
+  const isPic = (f) => /^image\//.test(f.type || '') && !!(f.thumb || f.early || (f.url && (f.size || 0) <= 10e6));
   function viewer(chat, f) {
-    const all = (K.talks[chat]?.items || []).flatMap((m) => (m.files || []).filter(isPic));
+    const all = (K.talks[chat]?.items || []).flatMap((m) => (m.files || []).filter((o) => isPic(o) && o.url));
     let i = Math.max(0, all.findIndex((o) => o.url === f.url)), zoom = 1;
     if (!all.length) all.push(f);
     const stage = el('div.vimg'), cap = el('span.nm');
     const size = () => { const p = stage.firstChild; if (p?.style) p.style.transform = `scale(${zoom})`; };
-    const show = () => { const g = all[i]; zoom = 1; stage.replaceChildren(z.picture(g.url, g.name, 'img.vp')); cap.textContent = g.name + (all.length > 1 ? ` (${i + 1}/${all.length})` : ''); size(); };
+    const show = () => { const g = all[i]; zoom = 1; stage.replaceChildren(z.picture(g.url, g.name, 'img.vp', { early: g.early })); cap.textContent = g.name + (all.length > 1 ? ` (${i + 1}/${all.length})` : ''); size(); };
     const step = (n) => { i = (i + n + all.length) % all.length; show(); };
     const zoomBy = (n) => { zoom = Math.max(0.25, Math.min(6, n ? zoom * n : 1)); size(); };
     const d = el('dialog.viewer', { 'aria-label': 'Xem ảnh', onkeydown: (e) => {
@@ -242,21 +243,74 @@ slackView.lines = (z) => {
   // Who wrote a message the owner sent: only while the assistant is open.
   const label = (m) => z.on() && BY[m.by] ? el('span.by-' + m.by + '.who', { title: BY[m.by][1] }, BY[m.by][0]) : null;
 
+  // ---- files: pictures at their size from the start, a card for the others, sound and video played in place ----
+  const KINDS = [['pdf', /^pdf$/, 'PDF', 'PDF'], ['word', /^(docx?|docm|dotx|rtf|odt|pages)$/, 'Tài liệu Word', 'W'], ['excel', /^(xlsx?|xlsm|xlsb|csv|tsv|ods|numbers)$/, 'Bảng tính Excel', 'X'],
+    ['ppt', /^(pptx?|pptm|ppsx|potx|odp|key)$/, 'Trình chiếu PowerPoint', 'P'], ['zip', /^(zip|rar|7z|gz|tgz|tar|bz2)$/, 'File nén', 'ZIP'], ['text', /^(txt|md|markdown|log|rst)$/, 'Văn bản', 'TXT'],
+    ['code', /^(js|mjs|ts|tsx|jsx|json|jsonl|css|scss|html?|xml|ya?ml|toml|ini|rs|py|go|java|kt|c|h|cpp|hpp|cs|rb|php|sh|ps1|bat|sql|swift|lua|diff|patch)$/, 'Code', '</>'],
+    ['pic', /^(png|jpe?g|gif|webp|bmp|avif|heic|heif|svg|tiff?)$/, 'Ảnh', 'IMG'], ['media', /^(mp4|webm|mov|m4v|mp3|m4a|wav|ogg|oga|aac|flac|opus)$/, 'Âm thanh, video', '▶']];
+  const kindOf = (f) => { const e = String(f.ext || f.name?.split('.').pop() || '').toLowerCase(); return KINDS.find((k) => k[1].test(e)) || ['other', null, f.pretty || 'File', (e || 'file').slice(0, 4).toUpperCase()]; };
+  const dur = (ms) => ms > 0 ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}` : '';
+  function card(chat, f) {
+    const [k, , words, mark] = kindOf(f), open = !!f.url && !f.local;
+    return el('button.file.k-' + k, { type: 'button', disabled: !open, 'aria-label': (z.canDoc(f) ? 'Xem ' : 'Tải ') + (f.name || 'file'), onclick: () => z.canDoc(f) ? z.doc(chat, f) : z.save(f) },
+      el('span.frow', null, el('span.fi', { 'aria-hidden': 'true' }, mark), el('span.fb', null, el('b', null, f.name || 'File'), el('span.dim', null, [words, f.size ? size(f.size) : ''].filter(Boolean).join(' · ')))),
+      // The first lines as plain words; Slack's coloured copy is HTML and is never used.
+      f.lines ? el('pre.fl', null, f.lines) : null,
+      f.pdf ? el('span.fp', null, z.picture(f.pdf, '', 'img.pic', { w: f.pw, h: f.ph, most: 280 })) : null);
+  }
+  function mediaNode(f) {
+    const video = /^video\//.test(f.type || '') || (/^(mp4|webm|mov|m4v)$/i.test(f.ext || '') && !/^audio\//.test(f.type || ''));
+    const box = el('div.media' + (video ? '.vid' : '.aud'));
+    const btn = el('button.play', { type: 'button', 'aria-label': 'Phát ' + (f.name || ''), title: 'Phát', disabled: !f.url || f.local }, '▶');
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      btn.disabled = true; btn.textContent = '…';
+      try {
+        const src = await z.play(f), m = el(video ? 'video' : 'audio', { controls: true, src, preload: 'auto' });
+        if (video) z.boxOf(m, f.w, f.h);
+        box.replaceChildren(m);
+        m.play?.().catch(() => {});
+      } catch (err) { btn.disabled = false; btn.textContent = '▶'; x.toast(err.message || 'Không phát được'); }
+    });
+    if (video) box.append(f.poster ? z.picture(f.poster, f.name, 'img.pic', { w: f.w, h: f.h }) : z.boxOf(el('span.pic.ph'), f.w, f.h), btn);
+    else box.append(btn, el('span.fb', null, el('b', null, f.name || 'Âm thanh'), el('span.dim', null, [dur(f.dur), f.size ? size(f.size) : ''].filter(Boolean).join(' · '))));
+    return box;
+  }
+  function fileNode(chat, f) {
+    if (isPicFile(f)) {
+      const img = z.picture(f.thumb || f.url, f.name, 'img.pic', { w: f.w, h: f.h, early: f.early });
+      return el('button.shot', { type: 'button', 'aria-label': 'Xem ảnh ' + (f.name || ''), onclick: () => f.url && z.viewer(chat, f) }, img);
+    }
+    // Slack says nothing of it yet: a box of a picture's size, until it does.
+    if (f.wait) return el('span.shot.wait', { role: 'img', 'aria-label': 'Slack đang chuẩn bị file' }, z.boxOf(el('span.pic.ph'), f.w, f.h));
+    if (f.media && (/^(video|audio)\//.test(f.type || '') || f.dur)) return mediaNode(f);
+    return card(chat, f);
+  }
+  const isPicFile = (f) => z.isPic(f);
+  /** A message on its way: a word at its corner, which takes no room, and the owner's buttons when it did not go. */
+  function localLine(m) {
+    const words = { files: 'Đang gửi…', slow: 'Đang gửi…', failed: 'Chưa gửi được', maybe: 'Mất nối giữa chừng: tin CÓ THỂ đã gửi rồi' }[m.state];
+    if (!words) return null;
+    const bad = m.state === 'failed' || m.state === 'maybe', b = (w, f) => el('button.link', { type: 'button', onclick: f }, w);
+    return el('div.lst' + (bad ? '.bad' : ''), { role: bad ? 'alert' : 'status', title: m.why || '' }, el('span', null, words + (m.state === 'failed' && m.why ? ': ' + m.why : '')),
+      m.state === 'failed' ? [b('Gửi lại', () => z.retry(m)), b('Bỏ', () => z.drop(m))] : null,
+      m.state === 'maybe' ? [b('Xem lại', () => m.thread ? z.openThread(m.chat, m.thread) : z.refresh(m.chat)), b('Bỏ', () => z.drop(m))] : null);
+  }
+
   function message(chat, m, joined, inThread) {
     const when = new Date(z.num(m.ts));
     if (SYS.test(m.sub || '')) return el('div.sys', { 'data-ts': m.ts }, z.written(m.text), el('span.dim', null, ' · ', x.clock(+when)));
     const p = K.people.get(m.user), pr = K.pres[m.user], bot = !!p?.bot || m.sub === 'bot_message';
     const textless = bot && m.blocks?.some((b) => ['text', 'list', 'quote', 'code'].includes(b?.t));
     const time = el('time', { dateTime: when.toISOString(), title: when.toLocaleString('vi-VN') }, x.clock(+when));
-    const files = (m.files || []).map((f) => z.isPic(f) ? el('button.shot', { type: 'button', 'aria-label': 'Xem ảnh ' + f.name, onclick: () => z.viewer(chat, f) }, z.picture(f.thumb, f.name))
-      : el('button.file', { type: 'button', 'aria-label': (z.canDoc(f) ? 'Xem ' : 'Tải ') + f.name, onclick: () => z.canDoc(f) ? z.doc(chat, f) : z.save(f) }, el('span.fi', null, (f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase()), el('span', null, el('b', null, f.name), el('span.dim', null, size(f.size)))));
+    const files = (m.files || []).map((f) => fileNode(chat, f));
     const more = m.blocks?.length ? z.blocks(m.blocks) : (m.more || []).map((a) => el('div.more', null, a.from ? el('div.lab', null, a.from) : null, a.title ? el('b', null, a.link ? z.web(a.link, z.bare(a.title)) : z.inline(a.title)) : null, z.written(a.text)));
     const marks = m.marks?.length ? el('div.marks', null, m.marks.map((r) => el('button' + (r.me ? '.me' : ''), { type: 'button', 'aria-pressed': String(!!r.me), title: (r.who || []).join(', ') + ' đã thả :' + r.name + ':', 'aria-label': `:${r.name}: ${r.n} người`, onclick: () => z.react(chat, m, r.name) }, z.icon(r.name), el('span', null, String(r.n)))),
       el('button.add', { type: 'button', title: 'Thả emoji', 'aria-label': 'Thả emoji', onclick: () => z.emojis((n) => z.react(chat, m, n)) }, glyph('emoji', 16))) : null;
     const thread = !inThread && m.replies ? el('button.tline', { type: 'button', onclick: () => z.openThread(chat, m.ts) }, (m.users || []).slice(0, 4).map((u) => z.face(u, K.people.get(u)?.name)),
       el('b', null, m.replies + ' trả lời'), el('span.dim', null, 'Trả lời mới nhất ' + (x.day(z.num(m.last)) === x.day(Date.now()) ? 'lúc ' + x.clock(z.num(m.last)) : x.ago(z.num(m.last)))), el('span.view', null, 'Xem thread')) : null;
     const flags = m.saved || m.pinned ? el('div.flag', null, m.saved ? '🔖 Đã lưu' : null, m.saved && m.pinned ? ' · ' : null, m.pinned ? '📌 Đã ghim' : null) : null;
-    return el('article.msg' + (joined ? '.joined' : '') + (m.text.includes('<@' + K.me) && !m.mine ? '.named' : '') + (m.saved ? '.saved' : ''), { 'data-ts': m.ts, tabIndex: -1 }, flags,
+    return el('article.msg' + (joined ? '.joined' : '') + (m.text.includes('<@' + K.me) && !m.mine ? '.named' : '') + (m.saved ? '.saved' : '') + (m.local ? '.local.s-' + m.state : ''), { 'data-ts': m.ts, tabIndex: -1 }, flags, m.local ? localLine(m) : null,
       el('div.mrow', null,
         joined ? el('span.when', { 'aria-hidden': 'true' }, x.clock(+when)) : el('button.fbtn', { type: 'button', tabIndex: -1, 'aria-label': 'Xem ' + (m.who || ''), onclick: () => z.person(m.user) }, z.face(m.user, m.who)),
         el('div.mb', null,
@@ -273,7 +327,7 @@ slackView.lines = (z) => {
     const put = (art) => {
       if (art === on && hb?.isConnected) return;
       const m = find(art.dataset.ts);
-      if (!m) return;
+      if (!m || m.local) return;
       hb?.remove();
       on = art;
       hb = el('div.hb', { role: 'toolbar', 'aria-label': 'Thao tác với tin' },
@@ -298,9 +352,26 @@ slackView.lines = (z) => {
     });
   }
 
+  // What does not change of a message is turned into words once.
+  const said = new WeakMap();
+  const once = (o, f) => { if (!o) return ''; let s = said.get(o); if (s == null) said.set(o, s = f(o)); return s; };
+  const fileSig = (l) => l.map((f) => [f.id, f.thumb, f.url, f.name, f.size, f.wait ? 1 : 0, f.early ? 1 : 0, f.w, f.h, f.media, f.pdf, f.lines ? f.lines.length : 0].join(':')).join('|');
+  let customs = null, customN = 0;
+  /** What every message depends on: emoji, the assistant, what this assistant can do. */
+  function baseSig() {
+    if (customs !== K.custom) { customs = K.custom; customN = Object.keys(K.custom).length; }
+    return (K.emoji ? 1 : 0) + ':' + customN + ':' + K.lack.size + ':' + (z.on() ? 1 : 0);
+  }
+  /** The same node with what a new drawing has: whatever points at it stays, and the list does not move it. */
+  function morph(old, n) {
+    for (const a of [...old.attributes]) if (!n.hasAttribute(a.name)) old.removeAttribute(a.name);
+    for (const a of n.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+    old.replaceChildren(...n.childNodes);
+  }
+
   /** The nodes of a list of messages, from what is kept where nothing changed. Notes of the assistant go in at their time. */
   function fill(st, chat, items, inThread, notes) {
-    const out = [], mark = inThread ? null : K.mark[chat], base = (K.emoji ? 1 : 0) + ':' + Object.keys(K.custom).length + ':' + K.lack.size + ':' + (z.on() ? 1 : 0);
+    const out = [], mark = inThread ? null : K.mark[chat], base = baseSig();
     let prev = null, told = false, j = 0;
     const ns = notes || [];
     const upTo = (t) => { while (j < ns.length && (t == null || (ns[j].at || 0) <= t)) { out.push(ns[j++].node); prev = null; } };
@@ -314,10 +385,11 @@ slackView.lines = (z) => {
       upTo(z.num(m.ts));
       if (!told && mark && z.newer(m.ts, mark) && !m.mine) { told = true; out.push(st.fresh ||= el('div.day.new', { role: 'separator', 'aria-label': 'Tin mới' }, el('span', null, 'Mới'))); prev = null; }
       const joined = !!prev && !prev.sub && !m.sub && prev.user === m.user && prev.who === m.who && prev.by === m.by && z.num(m.ts) - z.num(prev.ts) < 300000;
-      const sig = [m.text, m.edited, m.replies, m.last, (m.users || []).join(), (m.marks || []).map((r) => r.name + r.n + (r.me ? 1 : 0)).join(), m.by, m.saved, m.pinned, joined, (m.files || []).length,
-        m.blocks || m.more ? JSON.stringify(m.blocks || m.more) : '', K.pres[m.user]?.emoji, m.root?.text, base].join('\u0001');
+      const sig = [m.text, m.edited, m.replies, m.last, (m.users || []).join(), (m.marks || []).map((r) => r.name + r.n + (r.me ? 1 : 0)).join(), m.by, m.saved, m.pinned, joined, once(m.files, fileSig),
+        once(m.blocks || m.more, JSON.stringify), K.pres[m.user]?.emoji, m.root?.text, m.local ? m.state + (m.why || '') : '', base].join('\u0001');
       let c = st.cache.get(m.ts);
-      if (!c || c.sig !== sig) st.cache.set(m.ts, c = { sig, node: message(chat, m, joined, inThread) });
+      if (!c) st.cache.set(m.ts, c = { sig, node: message(chat, m, joined, inThread) });
+      else if (c.sig !== sig) { morph(c.node, message(chat, m, joined, inThread)); c.sig = sig; }
       out.push(c.node);
       if (inThread && i === 0 && items.length > 1) out.push(st.count ||= el('div.rc', { role: 'separator' }));
       prev = m;
@@ -338,12 +410,19 @@ slackView.lines = (z) => {
   /** Keeps the message that was at the top of the view where it was, or the end in view if it was there. */
   function keepPlace(body, work) {
     const end = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
-    let anchor = null, off = 0;
-    if (!end) for (const n of body.querySelectorAll('article.msg')) { if (n.offsetTop + n.offsetHeight > body.scrollTop) { anchor = n; off = n.offsetTop - body.scrollTop; break; } }
+    const held = end ? null : takePlace(body);
     work();
     if (end) body.scrollTop = body.scrollHeight;
-    else if (anchor?.isConnected) body.scrollTop = anchor.offsetTop - off;
+    else letPlace(body, held);
   }
+  /** The first message in view and where its lower edge is: that message itself may change (it loses its head when an older
+   * one of the same person comes before it), and what stands below it must still not move. */
+  const foot = (n) => n.offsetTop + n.offsetHeight;
+  function takePlace(body) {
+    for (const n of body.querySelectorAll('article.msg')) if (foot(n) > body.scrollTop) return { n, off: foot(n) - body.scrollTop };
+    return null;
+  }
+  const letPlace = (body, h) => { if (h?.n.isConnected) body.scrollTop = foot(h.n) - h.off; return !!h?.n.isConnected; };
   /** The day lines open a menu that goes to another day. */
   function dateMenu(chat, at) {
     const go = (days) => () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - days); z.jumpDay(chat, +d); };
@@ -354,7 +433,7 @@ slackView.lines = (z) => {
     z.menu(at, ['Tới', ['Mới nhất', () => z.toNewest(chat)], ['Hôm qua', go(1)], ['Tuần trước', go(7)], ['Tháng trước', go(30)], ['Chọn ngày…', pickDay]], 'Tới ngày');
   }
 
-  Object.assign(z, { message, hover, fill, patch, keepPlace, dateMenu, dayName });
+  Object.assign(z, { message, hover, fill, patch, keepPlace, takePlace, letPlace, dateMenu, dayName, baseSig });
 };
 
 
@@ -371,19 +450,35 @@ slackView.conv = (z) => {
     p.tabs = el('div.tabs', { role: 'tablist', 'aria-label': 'Phần của chat' });
     p.top = el('div.sent'); p.bottom = el('div.sent');
     p.held = el('div.held'); p.typing = el('p.typing', { 'aria-live': 'polite' });
-    p.body = el('div.mbody.talkground', { onscroll: () => { p.low = p.body.scrollHeight - p.body.scrollTop - p.body.clientHeight < 60; newestBtn(p); stuckDays(p); } }, p.top, p.st.list, p.bottom, p.held, p.typing);
+    p.body = el('div.mbody.talkground', null, p.top, p.st.list, p.bottom, p.held, p.typing);
+    // One look per frame while it scrolls, reading everything before writing anything.
+    p.body.addEventListener('scroll', () => { if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; look(p); }); }, { passive: true });
     // The box below grows and shrinks; who reads the end stays at the end.
-    if (window.ResizeObserver) new ResizeObserver(() => { if (p.low) p.body.scrollTop = p.body.scrollHeight; }).observe(p.body);
+    // So does the list itself: a card, a video or a late word that makes it longer.
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (p.low) p.body.scrollTop = p.body.scrollHeight; }); ro.observe(p.body); ro.observe(p.st.list); }
     p.alt = el('div.alt', { hidden: true });
     p.newest = el('button.newest', { type: 'button', hidden: true, onclick: () => toNewest(chat) }, '↓ Tới tin mới nhất');
-    p.node = el('section.conv', null, p.head, p.tabs, p.body, p.alt, p.newest, z.writer(chat, ''));
+    p.unread = el('button.newest.up', { type: 'button', hidden: true, onclick: () => { const f = p.st.fresh; if (f?.isConnected) p.body.scrollTop = Math.max(0, f.offsetTop - 80); } }, '↑ Tới tin chưa đọc');
+    p.node = el('section.conv', null, p.head, p.tabs, p.body, p.alt, p.unread, p.newest, z.writer(chat, ''));
     p.node.pane = p;
-    const io = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) edge(p, e.target === p.top ? -1 : 1); }, { root: p.body, rootMargin: '600px 0px' });
+    p.unseen = 0;
+    // Older messages are fetched three screens before the top, so the reader never waits at it.
+    const io = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) edge(p, e.target === p.top ? -1 : 1); }, { root: p.body, rootMargin: '300% 0px 300% 0px' });
     io.observe(p.top); io.observe(p.bottom);
     z.hover(p.st.list, chat, false, (ts) => K.talks[chat]?.items.find((m) => m.ts === ts));
     panes.set(chat, p);
-    if (panes.size > 12) { const old = panes.keys().next().value; if (old !== K.cur) panes.delete(old); }
+    if (panes.size > 8) { const old = panes.keys().next().value; if (old !== K.cur) panes.delete(old); }
     return p;
+  }
+  /** Slack's message took the place of one sent from here: the node stays and is known by the new time. */
+  function rekey(chat, from, to) {
+    const sts = [panes.get(chat)?.st, ...[...ths].filter(([k]) => k.startsWith(chat + ':')).map((e) => e[1].st)];
+    for (const st of sts) {
+      const c = st?.cache.get(from);
+      if (!c) continue;
+      st.cache.delete(from); st.cache.set(to, c);
+      c.node.dataset.ts = to;
+    }
   }
   function head(p, c) {
     const aiOn = z.on(), n = aiOn ? z.tasksOf(c).filter(x.waits).length : 0, pr = c.kind === 'dm' ? K.pres[c.user] || {} : {}, side = K.side?.chat === c.id ? (K.side.ai ? 'ai' : K.side.info || 'th') : '';
@@ -431,27 +526,33 @@ slackView.conv = (z) => {
     if (!ok) return;
     x.draw();
     // Still at the edge: the observer says nothing new, so look once more.
-    requestAnimationFrame(() => { const e = (dir < 0 ? p.top : p.bottom).getBoundingClientRect(), b = p.body.getBoundingClientRect(); if (p.node.isConnected && e.bottom > b.top - 600 && e.top < b.bottom + 600) edge(p, dir); });
+    requestAnimationFrame(() => { const e = (dir < 0 ? p.top : p.bottom).getBoundingClientRect(), b = p.body.getBoundingClientRect(), m = b.height * 3; if (p.node.isConnected && e.bottom > b.top - m && e.top < b.bottom + m) edge(p, dir); });
   }
-  function newestBtn(p) { const t = K.talks[p.chat]; p.newest.hidden = !(t?.newer || p.body.scrollHeight - p.body.scrollTop - p.body.clientHeight > 800); }
-  /** Only one day pill floats at the top: a stuck divider hides while the next divider is within its height. */
-  let stuckAt = 0;
-  function stuckDays(p) {
-    cancelAnimationFrame(stuckAt);
-    stuckAt = requestAnimationFrame(() => {
-      const top = p.body.getBoundingClientRect().top, days = [...p.st.list.querySelectorAll(':scope>.day:not(.new)')];
-      const rs = days.map((d) => d.getBoundingClientRect());
-      days.forEach((d, i) => {
-        const stuck = rs[i].top <= top + 1, n = rs[i + 1];
-        d.classList.toggle('under', stuck && !!n && n.top < top + rs[i].height + 2);
-      });
+  /** Where the reader is: the end or not, the buttons that lead back, the one day pill at the top. All is read first,
+   * then written, once per frame. A stuck divider hides while the next divider is within its height. */
+  function look(p) {
+    const b = p.body, top = b.scrollTop, gap = b.scrollHeight - top - b.clientHeight, t = K.talks[p.chat], c = K.chats.get(p.chat);
+    const f = p.st.fresh, above = !!f?.isConnected && f.offsetTop + f.offsetHeight < top;
+    const box = b.getBoundingClientRect().top, days = [...p.st.list.querySelectorAll(':scope>.day:not(.new)')], rs = days.map((d) => d.getBoundingClientRect());
+    p.low = gap < 60;
+    if (p.low) p.unseen = 0;
+    const far = !!t?.newer || gap > 800 || (p.unseen > 0 && !p.low);
+    const newest = '↓ Tới tin mới nhất' + (p.unseen ? ` (${p.unseen})` : '');
+    if (p.newest.hidden !== !far) p.newest.hidden = !far;
+    if (p.newest.textContent !== newest) p.newest.textContent = newest;
+    const n = c?.n || 0, unread = '↑ Tới tin chưa đọc' + (n ? ` (${n})` : '');
+    if (p.unread.hidden !== !above) p.unread.hidden = !above;
+    if (p.unread.textContent !== unread) p.unread.textContent = unread;
+    days.forEach((d, i) => {
+      const stuck = rs[i].top <= box + 1, nx = rs[i + 1];
+      d.classList.toggle('under', stuck && !!nx && nx.top < box + rs[i].height + 2);
     });
   }
   async function toNewest(chat) {
     const p = panes.get(chat);
-    if (K.talks[chat]?.newer) { delete K.talks[chat]; if (p) p.fresh = true; await z.openChat(chat); K.mark[chat] = null; }
+    if (p) p.toEnd = true;
+    if (K.talks[chat]?.newer) { delete K.talks[chat]; if (p) p.fresh = true; await z.openChat(chat); K.mark[chat] = null; if (p) p.toEnd = true; }
     x.draw();
-    if (p) p.body.scrollTop = p.body.scrollHeight;
   }
   async function jumpDay(chat, t) {
     const r = await z.tried(() => z.ask({ what: 'chat', chat, before: String(Math.floor(t / 1000) + 86400) + '.000000' }));
@@ -466,33 +567,67 @@ slackView.conv = (z) => {
     : el('div.card.hold', null, el('b', null, `⏳ Việc #${t.task} đang chờ trả lời ở đây`), el('p', null, t.asked),
       el('p.dim', null, 'Phiên đã tắt hẳn. Có tin là chạy lại: rõ rồi thì làm, chưa rõ thì hỏi tiếp.'), el('button.link', { type: 'button', onclick: () => x.open('tasks', t.task) }, 'Mở việc này')));
 
+  /** Grey rows in the shape of messages, while a chat that was never seen is fetched. */
+  const skeleton = () => el('div.skel', { role: 'status', 'aria-label': 'Đang mở' }, [0, 1, 2, 3, 4].map((i) => el('div.sk', null, el('span.sf'), el('span.sb', null, el('i'), el('i'), i % 2 ? el('i') : null))));
+  const same = (a, b) => !!a && a.length === b.length && a.every((n, i) => n === b[i]);
+  /** The ends of the list. */
+  function toEnd(chat, thread) {
+    if (thread) { const s = ths.get(chat + ':' + thread); if (s) s.toEnd = true; return; }
+    const p = panes.get(chat);
+    if (p) p.toEnd = true;
+  }
+
   function paintConv(chat, mid) {
-    const c = K.chats.get(chat), p = pane(chat), t = K.talks[chat], back = mid.firstChild !== p.node;
+    performance.mark('sl:draw');
+    const c = K.chats.get(chat), p = pane(chat), back = mid.firstChild !== p.node;
     if (back) {
       const o = mid.firstChild?.pane;
-      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
+      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; o.held = z.takePlace(o.body); }
       mid.replaceChildren(p.node);
+      // Pictures let go while this list was away come again.
+      z.revive(p.st.list);
     }
     head(p, c); tabs(p);
     const msgs = p.tab === 'msgs';
     p.body.hidden = !msgs; p.alt.hidden = msgs;
-    if (!msgs) { p.newest.hidden = true; z.chatTab(p.tab, c, p.alt); return; }
+    if (!msgs) { p.newest.hidden = p.unread.hidden = true; z.chatTab(p.tab, c, p.alt); return; }
     // While the assistant's column is open beside this chat, its cards are there; here only one slim line each.
     const slim = K.side?.chat === chat && !!K.side.ai;
+    // A long chat lets its far end go while the reader is at the other end.
+    if (K.talks[chat] && !back && !p.fresh && p.body.clientHeight) z.trimTalk(chat, !!p.low, p.body.scrollTop < p.body.clientHeight);
+    const t = K.talks[chat], first = t?.items.length ? z.num(t.items[0].ts) : 0;
+    const notes = t ? z.notesOf(c, slim).filter((n) => !t.more || !first || (n.at || 0) >= first) : [], ns = notes.map((n) => n.node);
+    const ls = t ? [K.ver, t.items.length, K.mark[chat], z.baseSig(), slim, t.more].join('|') : '';
+    const hs = z.pending(c).map((w) => w.task + ':' + w.rev).join() + ':' + slim + ':' + z.on();
+    // A typing word or a presence changes nothing here: the list is not touched then.
+    const change = !t || p.ls !== ls || p.items !== t.items || !same(p.ns, ns) || p.hs !== hs || !!p.st.list.querySelector(':scope>.skel,:scope>.empty');
+    const ai = z.aiOn(chat, '');
     const work = () => {
-      if (!t) { if (!p.st.list.querySelector('.empty')) p.st.list.replaceChildren(el('p.empty', null, 'Đang mở…')); return; }
-      const first = t.items.length ? z.num(t.items[0].ts) : 0;
-      const notes = z.notesOf(c, slim).filter((n) => !t.more || !first || (n.at || 0) >= first);
-      z.patch(p.st.list, z.fill(p.st, chat, t.items, false, notes));
-      z.paintTicks(p.st.list, chat, '');
-      const hs = z.pending(c).map((w) => w.task + ':' + w.rev).join() + ':' + slim + ':' + z.on();
+      if (!t) {
+        // Nothing blinks when it comes within 150 ms; after that, rows in the shape of messages.
+        if (!p.waitAt) { p.waitAt = Date.now(); setTimeout(() => x.draw(), 160); }
+        else if (Date.now() - p.waitAt >= 150 && !p.st.list.querySelector(':scope>.skel')) p.st.list.replaceChildren(skeleton());
+        return;
+      }
+      p.waitAt = 0;
+      if (p.ls !== ls || p.items !== t.items || !same(p.ns, ns) || p.st.list.querySelector(':scope>.skel,:scope>.empty')) {
+        Object.assign(p, { ls, items: t.items, ns, ticks: null });
+        z.patch(p.st.list, z.fill(p.st, chat, t.items, false, notes));
+      }
+      if (ai || p.ticks !== ai) { z.paintTicks(p.st.list, chat, ''); p.ticks = ai; }
       if (p.hs !== hs) { p.hs = hs; put(p.held, held(c, slim)); }
-      const ty = K.typing[chat];
-      p.typing.textContent = ty && !ty.thread && Date.now() - ty.at < 6000 ? (ty.who || 'Ai đó') + ' đang gõ…' : '';
     };
+    const was = p.lastTs;
     if (p.fresh) work();
-    else if (back) { work(); p.body.scrollTop = p.end ? p.body.scrollHeight : p.at || 0; }
-    else z.keepPlace(p.body, work);
+    else if (back) { work(); if (p.end) p.body.scrollTop = p.body.scrollHeight; else if (!z.letPlace(p.body, p.held)) p.body.scrollTop = p.at || 0; }
+    else if (change) z.keepPlace(p.body, work);
+    else work();
+    const ty = K.typing[chat], typing = ty && !ty.thread && Date.now() - ty.at < 6000 ? (ty.who || 'Ai đó') + ' đang gõ…' : '';
+    if (p.typing.textContent !== typing) p.typing.textContent = typing;
+    // What came while the reader is further up: counted on the button that leads down.
+    const last = z.lastReal(t?.items);
+    if (was && last && last !== was && !p.low && !p.fresh && !back) p.unseen += t.items.filter((m) => !m.local && !m.mine && z.newer(m.ts, was)).length;
+    p.lastTs = last;
     const n = K.jump?.chat === chat && p.st.cache.get(K.jump.ts)?.node;
     if (n?.isConnected) { n.scrollIntoView({ block: 'center' }); n.classList.add('hl'); setTimeout(() => n.classList.remove('hl'), 2500); K.jump = null; p.fresh = false; }
     else if (p.fresh && t && K.jump?.chat !== chat) {
@@ -500,8 +635,9 @@ slackView.conv = (z) => {
       p.body.scrollTop = f?.isConnected ? Math.max(0, f.offsetTop - 80) : p.body.scrollHeight;
       p.fresh = false;
     }
-    newestBtn(p);
-    stuckDays(p);
+    if (p.toEnd && t) { p.body.scrollTop = p.body.scrollHeight; p.toEnd = false; p.low = true; p.unseen = 0; }
+    look(p);
+    try { performance.measure('sl:draw', 'sl:draw'); } catch { /* no mark */ }
   }
 
   function threadSide(chat, th, again) {
@@ -522,12 +658,13 @@ slackView.conv = (z) => {
       s.sig = sig;
       put(s.extra, known ? x.flip('Tự trả lời thread này', known.auto, 'auto_thread', 'Có tin mới trong thread này, trợ lý trả lời ngay bằng tên bạn, không hỏi lại.', { key }) : null, cards.map((o) => x.cardOf(o)));
     }
-    if (!items) { if (!s.st.list.firstChild) s.st.list.replaceChildren(el('p.empty', null, 'Đang mở…')); }
+    if (!items) { if (!s.st.list.firstChild) s.st.list.replaceChildren(skeleton()); }
     else if (s.fresh) { z.patch(s.st.list, z.fill(s.st, chat, items, true)); s.body.scrollTop = s.body.scrollHeight; s.fresh = false; }
     else z.keepPlace(s.body, () => z.patch(s.st.list, z.fill(s.st, chat, items, true)));
     if (items) z.paintTicks(s.st.list, chat, th);
+    if (s.toEnd && items) { s.body.scrollTop = s.body.scrollHeight; s.toEnd = false; }
     return s.node;
   }
 
-  Object.assign(z, { fillIn: put, paintConv, threadSide, toNewest, jumpDay, held });
+  Object.assign(z, { fillIn: put, paintConv, threadSide, toNewest, jumpDay, held, rekey, toEnd });
 };

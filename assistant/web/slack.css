@@ -120,8 +120,8 @@ a{color:var(--link)}
 .conv,.view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .chh,.vh{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 16px;min-height:49px;border-bottom:1px solid var(--line)}
 .chh h1{font-size:18px;font-weight:900;min-width:0;flex:none;max-width:45%}
-.cn{display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:6px;min-width:0}.cn:hover{background:var(--card)}
-.cn span:not(.pf):not(.sg){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cn .face{width:24px;height:24px;border-radius:6px;font-size:12px}
+.cn{display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:6px;min-width:0;max-width:100%}.cn:hover{background:var(--card)}
+.cn span:not(.pf):not(.sg){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cn .face{width:24px;height:24px;border-radius:6px;font-size:12px}
 .chh .tp{flex:1;min-width:0;color:var(--soft);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chh .hr{display:flex;align-items:center;gap:4px;flex:none}
 .ib.star[aria-pressed=true]{color:#e8912d}.ib.star[aria-pressed=true] path{fill:currentColor}
@@ -134,20 +134,20 @@ a{color:var(--link)}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--link)}
 .vh .tabs,.ah .tabs{border:0;padding:0;flex-basis:100%}
 .mbody,.vbody,.abody,.alt{flex:1;min-height:0;overflow:auto;position:relative;overflow-anchor:none}
+/* The place is kept by the page itself (keepPlace), so the browser neither anchors nor glides */
+.mbody,.abody{scroll-behavior:auto}
 /* Few messages stand at the bottom, right above the box, as in Slack */
 .mbody{display:flex;flex-direction:column}.mbody>*{flex-shrink:0}.mbody>.sent:first-child{margin-top:auto}
 .alt,.vbody,.abody{padding:16px;display:flex;flex-direction:column;gap:12px}
 .sent{height:1px}
 .ml{display:flex;flex-direction:column;padding:8px 0}
+/* No content-visibility here: a guessed height makes the list jump when the real one comes */
 .msg{position:relative;padding:8px 20px 6px}
-/* Only Slack's own list keeps its messages, and with them their real heights. Elsewhere the guess would move the talk. */
-.ml .msg{content-visibility:auto;contain-intrinsic-size:auto 60px}
 .msg.joined{padding-top:2px;padding-bottom:2px}
 .msg:hover,.msg:focus-within,.msg:focus{background:var(--hover)}
-.ml .msg:hover,.ml .msg:focus-within,.ml .msg:focus{content-visibility:visible}
 .msg:focus-visible{outline-offset:-2px}
 .msg.named{background:var(--named);box-shadow:inset 2px 0 #f2c744}.msg.saved{background:rgba(224,30,90,.06)}
-.msg.hl{background:var(--hl);transition:background 1.5s}
+.msg.hl{background:var(--hl)}
 .mrow{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px}
 .fbtn{line-height:0;align-self:start;margin-top:3px}
 .msg .when{font-size:11px;color:var(--soft);text-align:right;line-height:22px;visibility:hidden;white-space:nowrap}
@@ -175,10 +175,40 @@ a{color:var(--link)}
 .at.me{background:var(--at-me);color:var(--at-me-ink)}
 .emo{width:20px;height:20px;vertical-align:-4px;object-fit:contain;display:inline;min-width:0;min-height:0;border:0;background:none}
 .flag{font-size:12px;color:var(--soft);margin:0 0 2px 44px}
-.shot{display:block;margin:6px 0;line-height:0}.pic{max-width:min(360px,100%);max-height:360px;min-width:60px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--code);object-fit:contain}
-.file{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0;max-width:420px}.file:hover{background:var(--card)}
-.file span:last-child{display:grid;min-width:0}.file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shot{display:block;margin:6px 0;line-height:0;position:relative;width:fit-content;max-width:100%}.pic{max-width:min(360px,100%);max-height:360px;min-width:60px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--code);object-fit:contain}
+/* Pictures, videos and their stand-ins have their size before anything is there: width and ratio from Slack */
+.pic.sized{max-width:100%;max-height:none;min-width:0;min-height:0;height:auto;box-sizing:border-box;display:block}
+.pic.ph{display:block;border:1px solid var(--line);border-radius:8px;background:var(--code)}
+.pic.bad{display:inline-grid;grid-auto-flow:column;place-content:center;gap:2px;line-height:1.3;font-size:13px;color:var(--soft);padding:0 8px;text-align:center}
+.pic.bad .link{padding:0;font-size:13px}
+.shot.wait::after,.shot:has(>img.wait)::after{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border:2px solid var(--soft);border-top-color:transparent;border-radius:50%;animation:sl-spin .8s linear infinite}
+@keyframes sl-spin{to{transform:rotate(360deg)}}
+.file{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0;max-width:420px;text-align:left}.file:not(:disabled):hover{background:var(--card)}
+.frow{display:flex;align-items:center;gap:12px;min-width:0}
+.file .fb{display:grid;min-width:0}.file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fi{width:36px;height:36px;border-radius:6px;background:var(--link);color:#fff;font:700 10px var(--mono);display:grid;place-content:center;flex:none}
+.k-pdf .fi{background:#d93025}.k-word .fi{background:#2b579a}.k-excel .fi{background:#217346}.k-ppt .fi{background:#c43e1c}.k-zip .fi{background:#8a6d00}.k-text .fi{background:#5f6368}.k-code .fi{background:#6f42c1}.k-media .fi{background:#0b8043}
+.fl{margin:0;max-height:9.6em;overflow:hidden;font:12px/1.2 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:6px;padding:6px 8px;color:var(--ink)}
+.fp{display:block;line-height:0}
+.media{margin:6px 0;position:relative;width:fit-content;max-width:100%}
+.media video{display:block;border-radius:8px;background:#000}
+.media .play{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:20px;display:grid;place-content:center}
+.media.aud{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;max-width:420px;min-height:54px;box-sizing:border-box}
+.media.aud .play{position:static;margin:0;width:36px;height:36px;font-size:15px;background:var(--link);flex:none}
+.media.aud .fb{display:grid;min-width:0}.media.aud b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media audio{width:min(420px,100%);height:54px}
+/* A message on its way: its state at its corner takes no room, so nothing moves when Slack's own takes its place */
+.msg.local .mb{opacity:.82}
+.lst{position:absolute;right:20px;top:4px;z-index:1;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--soft);background:var(--bg);border-radius:4px;padding:0 6px}
+.lst.bad{color:var(--alert)}.lst .link{padding:0;font-size:12px}
+.msg.local.s-files::after,.msg.local.s-slow::after{content:"";position:absolute;left:64px;bottom:0;width:96px;height:2px;border-radius:1px;background:var(--link);animation:sl-bar 1s ease-in-out infinite alternate}
+@keyframes sl-bar{from{transform:translateX(0)}to{transform:translateX(160px)}}
+/* Grey rows while a chat that was never seen comes */
+.skel{display:grid;gap:16px;padding:16px 20px}
+.sk{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px}
+.sf{width:36px;height:36px;border-radius:6px;background:var(--card)}
+.sb{display:grid;gap:7px;align-content:start;padding-top:3px}.sb i{display:block;height:10px;border-radius:5px;background:var(--card)}
+.sb i:first-child{width:28%}.sb i:nth-child(2){width:78%}.sb i:nth-child(3){width:52%}
 .more,.blk.fields,.blk.ctx{overflow-wrap:anywhere}.more{border-left:4px solid var(--line);padding:2px 0 2px 12px;margin:6px 0;display:grid;gap:2px}
 .blk{margin:4px 0}.blk.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}.blk.ctx{display:flex;flex-wrap:wrap;gap:6px;color:var(--soft);font-size:12px}
 hr.blk{border:0;border-top:1px solid var(--line)}.blk a,.bbtn{display:inline-block}.blk>a:only-child{border:1px solid var(--line);border-radius:6px;padding:3px 12px;font-weight:700;text-decoration:none;color:var(--ink)}
@@ -200,13 +230,20 @@ figure.blk{margin:6px 0}
 .dl{display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:2px 12px;font-size:13px;font-weight:700}
 /* A divider stuck at the top steps aside while the next one comes up under it */
 .ml .day.under{visibility:hidden}
-.ml .day.new{position:static;justify-content:flex-end;padding:0 20px;color:var(--red)}.ml .day.new::before{border-color:var(--red)}
+.ml .day.new{position:relative;top:auto;z-index:0;justify-content:flex-end;padding:0 20px;color:var(--red)}.ml .day.new::before{border-color:var(--red)}
 .ml .day.new span{background:var(--bg);font-size:12px;font-weight:700;padding:0 4px}
 .rc{display:flex;align-items:center;gap:10px;padding:6px 20px;color:var(--soft);font-size:13px}.rc::after{content:"";flex:1;border-top:1px solid var(--line)}
 .sys{padding:2px 20px 2px 64px;color:var(--soft);font-size:13px}.sys .txt{display:inline}
 .held{padding:0 20px;display:grid;gap:10px}.held:empty{display:none}
-.typing{min-height:20px;padding:0 20px;font-size:12px;color:var(--soft)}
+/* One line of fixed height, there or empty: its words never move the list */
+.typing{height:20px;line-height:20px;margin:0;padding:0 20px;font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 .newest{position:absolute;bottom:96px;left:50%;transform:translateX(-50%);background:var(--link);color:#fff;border-radius:16px;padding:5px 14px;font-weight:700;font-size:13px;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.newest.up{bottom:auto;top:100px}
+.bar .coming{margin:0 16px 4px;font-size:12px;color:var(--frame-soft)}
+/* Pressed and hovered at once, with short moves only */
+.ch,.ib,.tb,.hb button,.marks button,.send,.btn,.newest,.play{transition:transform 80ms ease-out,background-color 80ms ease-out}
+.ch:active,.ib:active,.tb:active,.hb button:active,.marks button:active,.send:active,.newest:active,.play:active{transform:scale(.96)}
+.newest:active{transform:translateX(-50%) scale(.96)}
 .blank,.signin{flex:1;display:grid;place-content:center;padding:24px;text-align:center}
 .sin{display:grid;gap:14px;max-width:440px;justify-items:center}.sin h1{font-size:26px;font-weight:900}
 .back{display:none}
@@ -298,7 +335,7 @@ kbd{font:12px var(--mono);background:var(--card);border:1px solid var(--line);bo
  .ch{height:36px}.chw{contain-intrinsic-size:auto 36px}
  .hb{right:8px}
 }
-@media (prefers-reduced-motion:reduce){.msg.hl,.car svg,.vp{transition:none}}
+@media (prefers-reduced-motion:reduce){.msg.hl,.car svg,.vp,.ch,.ib,.tb,.hb button,.marks button,.send,.btn,.newest,.play{transition:none}.shot.wait::after,.shot:has(>img.wait)::after,.msg.local::after{animation:none}}
 
 /* ---- thin scrollbars in the colours of the theme, light and dark ---- */
 :root,:root[data-theme=dark]{--sb:rgba(255,255,255,.22);--sb-hover:rgba(255,255,255,.38);--sb-frame:rgba(255,255,255,.2)}

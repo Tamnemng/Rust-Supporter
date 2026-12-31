@@ -90,7 +90,7 @@ slackView.text = (z) => {
           const m = /^([^\n]{1,300}?) \((https?:\/\/[^\s()]+)\)$/.exec(String(b.text || '').trim().replace(/^\*([^\n]+)\*$/, '$1'));
           return el('div.blk', null, m ? el('b', null, el('a', { href: m[2], target: '_blank', rel: 'noopener noreferrer', title: m[2] }, m[1])) : written(b.text));
         }
-        case 'image': return b.url ? el('figure.blk', null, b.title ? el('figcaption.lab', null, b.title) : null, z.picture(b.url, b.alt || b.title)) : null;
+        case 'image': return b.url ? el('figure.blk', null, b.title ? el('figcaption.lab', null, b.title) : null, z.picture(b.url, b.alt || b.title, 'img.pic', { w: b.w, h: b.h })) : null;
         case 'button': return el('div.blk', null, /^https?:/i.test(b.url || '') ? web(b.url, b.text || b.url) : el('span.bbtn', null, b.text || ''));
         case 'divider': return el('hr.blk');
         case 'fields': return el('div.blk.fields', null, items(b).map((f) => el('div', null, written(f))));

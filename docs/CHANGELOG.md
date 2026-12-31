@@ -5,6 +5,26 @@ Mỗi phần là một bản. Phần trên cùng được ghi vào trang tải c
 ## Bản tới
 
 ### Mới
+- Ảnh và file gửi đi hiện ngay trong chat, không phải bấm vào mới thấy. Nhiều file đi chung một tin. Gửi lỗi thì tin vẫn nằm đó kèm nút "Gửi lại" và "Bỏ"; không bao giờ tự gửi lại.
+- Video và ghi âm phát ngay trong chat. Thẻ PDF, Word, Excel, code có màu, loại file và vài dòng đầu nếu Slack có.
+- Nhờ trợ lý "đọc group X" là nó đọc được: tự lấy tin mới nhất và các thread, cần thì lấy thêm tin cũ hoặc tìm chữ. Chỉ khi chính bạn nhờ. Câu trả lời cho người khác mà có đọc chat riêng thì đưa bạn xem trước.
+- Nút "Tới tin chưa đọc" và "Tới tin mới nhất" có số đếm. Ctrl+K tìm được tên không dấu, tin chưa đọc lên đầu.
+- Trong một việc, file đã sửa mở được bằng VS Code trên máy này.
+
+### Nhanh hơn
+- Tin nhắn và ảnh được lưu trên máy: mở app là thấy ngay, không phải chờ Slack. Ảnh và file giữ tối đa 500 MB, xoá được trong cài đặt; đăng xuất thì xoá hết.
+- Các chat gần đây được tải sẵn nên bấm vào là hiện.
+- Cuộn chat dài không còn nhảy, kể cả khi ảnh và tin cũ đang tải. Rời chat rồi quay lại vẫn đúng chỗ đang đọc.
+
+### Thay đổi
+- Trang Code ẩn đi. Muốn dùng lại: Cài đặt > Giao diện > Trang Code.
+
+### Sửa lỗi
+- Vạch "Mới" nằm sai chỗ, tên kênh đè lên nút khi cửa sổ hẹp.
+
+## 0.10.8
+
+### Mới
 - Trang của một việc giống Claude Code trong VS Code: thấy từng bước agent làm (chạy lệnh nào, đọc gì, sửa file nào), bước đang chạy và đã chạy bao lâu.
 - Thanh bên phải của việc: "Thay đổi" liệt kê file và xem khác biệt, "Phiên" cho biết ngữ cảnh đã dùng và hạn mức 5 giờ, 1 tuần.
 - Trang Trợ lý có danh sách việc ở bên trái, bấm là mở.

@@ -226,7 +226,7 @@ impl App {
 
     /// The chat of the task's own conversation, its thread, and the message in the channel itself that it began with.
     /// A link says which; a direct chat without one is the one chat with that person.
-    fn talk_of(&self, t: &Task) -> Result<Option<(String, String, String)>> {
+    pub(crate) fn talk_of(&self, t: &Task) -> Result<Option<(String, String, String)>> {
         if t.channel == OWNER || !self.slack.on() {
             return Ok(None);
         }

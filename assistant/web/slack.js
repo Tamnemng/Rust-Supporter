@@ -3,6 +3,11 @@
 function slackView(x) {
   // Whether the assistant is open (Claude connected). Every part of the assistant here asks this before it is built.
   const el = x.el, z = { x, el, who: x.who, on: () => (x.on ? !!x.on() : true) };
+  // What Slack's parts ask to be drawn is drawn once, in the next frame, however many ask for it before.
+  const now = x.draw;
+  let frame = 0, force = false;
+  x.draw = (f) => { force ||= !!f; if (!frame) frame = requestAnimationFrame(() => { frame = 0; const g = force; force = false; now(g); }); };
+  x.drawNow = now;
   for (const part of ['data', 'text', 'side', 'bar', 'talk', 'lines', 'conv', 'write', 'notes', 'views', 'more']) slackView[part](z);
   const { K } = z;
 
@@ -26,11 +31,12 @@ function slackView(x) {
     const chat = view ? null : at && K.chats.has(at) ? at : !at && z.wide() && K.last && K.chats.has(K.last) ? K.last : null;
     const was = K.cur;
     z.at(chat);
-    if (chat && chat !== was) z.openChat(chat);
+    if (chat && chat !== was) { performance.mark('sl:open'); z.openChat(chat); }
     if (view) z.paintView(view, mid);
     else if (chat) z.paintConv(chat, mid);
     else if (at) mid.replaceChildren(el('div.blank', null, el('p.empty', null, 'Không thấy chat này. Có thể bạn chưa vào kênh này.')));
     else if (mid.firstChild !== blank) mid.replaceChildren(blank);
+    if (chat && chat !== was) try { performance.measure('sl:open', 'sl:open'); } catch { /* no mark */ }
     const side = !view && z.paintAside(slot);
     aside.hidden = !side;
     z.paintBar();

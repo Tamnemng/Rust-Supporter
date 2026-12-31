@@ -121,7 +121,7 @@ slackView.views = (z) => {
     const node = V[at]();
     if (mid.firstChild !== node) {
       const o = mid.firstChild?.pane;
-      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; }
+      if (o?.body.clientHeight) { o.end = o.body.scrollHeight - o.body.scrollTop - o.body.clientHeight < 60; o.at = o.body.scrollTop; o.held = z.takePlace(o.body); }
       mid.replaceChildren(node);
     }
   }
@@ -296,13 +296,20 @@ slackView.more = (z) => {
     if (k) k.say = '';
     const look = x.look?.()?.panel?.() || null, past = x.news?.()?.history?.() || null, aide = aidePanel();
     fmt.addEventListener('change', () => { if (fmt.checked !== (localStorage.getItem('dd-fmt') !== '0')) z.toggleFmt(); });
+    // What is kept on this computer so chats and pictures open at once, and a way to let it go.
+    const kept = el('span', null, 'Bộ nhớ đệm: …');
+    const showKept = () => z.quiet({ what: 'cache_info' }).then((r) => { kept.textContent = 'Bộ nhớ đệm: ' + (r ? Math.round(r.bytes / 1048576) + ' MB' : 'không rõ'); });
+    const cache = z.can('cache_info') ? el('fieldset.pickrepo', null, el('legend', null, 'Bộ nhớ đệm'),
+      el('div.row', null, kept, el('button.btn', { type: 'button', onclick: async () => { if (await z.tried(() => z.ask({ what: 'cache_clear' }))) { z.dropPics(); x.toast('Đã xoá bộ nhớ đệm'); showKept(); } } }, 'Xoá')),
+      el('p.dim', null, 'Tin, ảnh và file đã xem được giữ trên máy này để mở nhanh. Thôi nối Slack thì chúng bị xoá.')) : null;
+    if (cache) showKept();
     const ask = !window.RSP?.ask && 'Notification' in window && Notification.permission === 'default' ? el('button.btn', { type: 'button', onclick: () => Notification.requestPermission() }, 'Bật thông báo của trình duyệt') : null;
     const forget = x.forget ? el('button.link.bad', { type: 'button', onclick: () => x.forget() }, 'Quên trình duyệt này') : null;
     // Each part has its own page; what is chosen counts at once.
     const parts = [
       ['look', 'Giao diện', [look || el('fieldset.pickrepo', { onchange: (e) => z.setTheme(e.target.value) }, el('legend', null, 'Giao diện'), opt('dark', 'Tối'), opt('light', 'Sáng'), opt('system', 'Theo máy'))]],
       ['rail', 'Thanh mục', [z.railPanel()]],
-      ['write', 'Tin nhắn', [el('fieldset.pickrepo', null, el('legend', null, 'Ô soạn tin'), el('label.tick', null, fmt, 'Hiện thanh định dạng trong ô soạn tin'))]],
+      ['write', 'Tin nhắn', [el('fieldset.pickrepo', null, el('legend', null, 'Ô soạn tin'), el('label.tick', null, fmt, 'Hiện thanh định dạng trong ô soạn tin')), cache]],
       aide ? ['aide', z.on() ? 'Trợ lý' : 'Kết nối trợ lý', [aide]] : null,
       ...(x.parts?.() || []).filter((p) => p.panel && (p.always || z.on())).map((p) => [p.id, p.name, [p.panel()]]),
       ask || past || forget ? ['app', 'Ứng dụng', [ask, past, forget]] : null,

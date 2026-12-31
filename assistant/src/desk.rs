@@ -219,6 +219,66 @@ fn sum(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
+// ---- a file in VS Code, for the page on this computer ----
+
+/// Where VS Code's own program may be: the user's install, then the one for everybody. Only Code.exe, never code.cmd,
+/// which would run through cmd.exe.
+pub fn vscode_in(places: &[Option<PathBuf>]) -> Option<PathBuf> {
+    places.iter().flatten().map(|d| d.join("Microsoft VS Code").join("Code.exe")).find(|p| p.is_file())
+}
+
+pub fn vscode() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    vscode_in(&[env("LOCALAPPDATA").map(|l| l.join("Programs")), env("ProgramFiles"), env("ProgramFiles(x86)")])
+}
+
+/// What VS Code is given to open this file of a repository the assistant knows, at a line: ["-g", "path:line"]. Only
+/// for the page on this computer, only a file that is really inside the repo, and never through a link.
+pub fn open_args(list: &[Known], v: &Value) -> Result<Vec<String>> {
+    if v["here"] != true {
+        bail!("Chỉ mở được bằng VS Code từ trang trên chính máy tính này");
+    }
+    let name = v["repo"].as_str().unwrap_or("");
+    let k = list.iter().find(|k| k.name == name).context("RSP không biết repo này")?;
+    let root = k.path.canonicalize().context("không mở được thư mục của repo")?;
+    let rel = v["path"].as_str().context("thiếu đường dẫn file")?;
+    link_free(&root, rel)?;
+    // No folder on the way may be a link either, even one that stays inside.
+    let mut at = root.clone();
+    for part in plain(rel)?.components() {
+        at.push(part);
+        if at.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || is_junction(&m)) {
+            bail!("RSP không mở file qua link");
+        }
+    }
+    let full = place(&root, rel)?;
+    if !full.is_file() {
+        bail!("không có file này trong repo");
+    }
+    let line = v["line"].as_u64().unwrap_or(1).clamp(1, 10_000_000);
+    // VS Code does not read the \\?\ form that canonicalize gives.
+    let shown = full.to_string_lossy().into_owned();
+    let shown = shown.strip_prefix(r"\\?\").filter(|s| !s.starts_with("UNC")).map_or(shown.clone(), String::from);
+    Ok(vec!["-g".into(), format!("{shown}:{line}")])
+}
+
+/// A junction of Windows, which is no symlink to Rust.
+fn is_junction(m: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    m.file_attributes() & 0x400 != 0
+}
+
+impl App {
+    /// Opens a file in VS Code on this computer, with no shell and no window of its own.
+    pub fn open_file(&self, v: &Value) -> Result<Value> {
+        let args = open_args(&self.desk_known(), v)?;
+        let exe = vscode().context("Không thấy VS Code trên máy này")?;
+        Command::new(exe).args(&args).env_remove("ELECTRON_RUN_AS_NODE").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .creation_flags(crate::claude::NO_WINDOW).spawn().context("không mở được VS Code")?;
+        Ok(json!({"ok":true}))
+    }
+}
+
 /// Text, whether it began with a BOM, and whether its lines end in CRLF. None for what is not UTF-8 text.
 pub(crate) fn decode(b: &[u8]) -> Option<(String, bool, bool)> {
     let (bom, body) = match b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {

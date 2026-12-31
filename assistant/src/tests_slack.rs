@@ -93,7 +93,7 @@ pub async fn fake() -> Fake {
                 let args: HashMap<String, String> = body.split('&').filter_map(|x| x.split_once('=')).map(|(k, v)| (decode(k), decode(v))).collect();
                 heads.lock().unwrap().push(head.to_lowercase());
                 asked.lock().unwrap().push((method.clone(), args.clone()));
-                if method == "chat.postMessage" && mute.load(SeqCst) { return; }
+                if matches!(method.as_str(), "chat.postMessage" | "files.completeUploadExternal") && mute.load(SeqCst) { return; }
                 // Slack says yes to any form, and keeps only what the present one says.
                 if method == "users.prefs.get" {
                     let mut own = serde_json::Map::new();

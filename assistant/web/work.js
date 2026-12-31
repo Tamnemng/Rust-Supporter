@@ -658,7 +658,9 @@ function workView(x) {
       el('div.wk-dh', null, el('b.wk-fp', { title: f.path }, f.path),
         marks.length ? [el('button.ib', { type: 'button', title: 'Chỗ đổi trước', 'aria-label': 'Chỗ đổi trước', onclick: () => go(-1) }, '↑'), el('button.ib', { type: 'button', title: 'Chỗ đổi sau', 'aria-label': 'Chỗ đổi sau', onclick: () => go(1) }, '↓')] : null,
         can && rows.length ? el('button.btn', { type: 'button', 'aria-pressed': String(split), onclick: () => { prefs.split = !split; keepPrefs(); paintSide(v.key); } }, split ? 'Một cột' : 'Hai bên') : null,
-        r.code && f.status !== 'D' ? el('button.btn', { type: 'button', onclick: () => x.openCode(r.code, f.path) }, 'Mở trong Code') : null),
+        r.code && f.status !== 'D' && x.codeOn?.() ? el('button.btn', { type: 'button', onclick: () => x.openCode(r.code, f.path) }, 'Mở trong Code') : null,
+        // VS Code on this computer, from the page on this computer only; at the first line that changed.
+        r.code && f.status !== 'D' && x.vscode?.() ? el('button.btn', { type: 'button', onclick: () => x.openFile(r.code, f.path, rows.find((y) => y.k === 'add')?.b || rows.find((y) => y.b)?.b || 1) }, 'Mở bằng VS Code') : null),
       body);
     return box;
   }

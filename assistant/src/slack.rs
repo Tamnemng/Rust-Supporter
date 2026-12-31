@@ -180,6 +180,12 @@ pub struct State {
     pub(crate) typed: HashMap<String, Instant>,
     /// What was just sent without an id of its own, so that a second try after a lost answer is refused.
     pub(crate) once: HashMap<u64, Instant>,
+    /// Files of messages that Slack had not prepared yet, asked again for a while.
+    pub(crate) waiting: HashSet<String>,
+    /// Files uploaded from the page and not yet shared in a message, and since when.
+    pub(crate) staged: HashMap<String, Instant>,
+    /// When the side bar was last written to the cache.
+    home_kept: Option<Instant>,
 }
 
 pub struct Slack {
@@ -199,6 +205,8 @@ pub struct Slack {
     line: Mutex<Option<tokio::sync::mpsc::Sender<Value>>>,
     /// Slack's page in RSP, which does all the talking when no sign-in is held here.
     pub(crate) pipe: Arc<crate::line::Line>,
+    /// Messages, names and files kept on the disk (slack_cache.rs).
+    pub cache: crate::slack_cache::Cache,
 }
 
 impl Default for Slack {
@@ -228,6 +236,17 @@ pub(crate) fn later(a: &str, b: &str) -> bool {
 /// Whether it is written as a message's time: "1700000000.000100".
 fn stamp(x: &str) -> bool {
     x.split_once('.').is_some_and(|(a, b)| (1..=12).contains(&a.len()) && b.len() == 6 && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()))
+}
+
+/// Written as a UUID, as Slack's own marks of messages are.
+fn uuid(x: &str) -> bool {
+    x.len() == 36 && x.char_indices().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() })
+}
+
+/// The name of a file from the page, without any folder in it.
+fn clean_name(name: &str) -> String {
+    let n: String = name.rsplit(['/', '\\']).next().unwrap_or("").trim().chars().take(150).collect();
+    if n.is_empty() { "file".into() } else { n }
 }
 
 /// When the pause that holds now ends, in seconds, or 0 when that is not known.
@@ -306,7 +325,7 @@ impl Slack {
             .expect("plain settings");
         // Numbers go on from the clock, so that a browser from before a restart notices.
         Self { read, write, creds: Default::default(), state: Mutex::new(State { seq: now() as i64, ..Default::default() }), http, ours: Default::default(), changed: Default::default(), dead: Default::default(), line: Default::default(), rooms: Default::default(),
-            pipe: Arc::new(crate::line::Line::new(crate::line::name())) }
+            pipe: Arc::new(crate::line::Line::new(crate::line::name())), cache: Default::default() }
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -328,6 +347,8 @@ impl Slack {
         *self.creds.lock().unwrap() = c;
         *self.state() = State { seq: now() as i64, ..Default::default() };
         *self.rooms() = Default::default();
+        // Signed out, or somebody else: nothing of the one before stays on the disk.
+        self.cache.clear();
         self.changed.notify_waiters();
         Ok(())
     }
@@ -403,6 +424,8 @@ impl Slack {
         let people = self.pages(c, "users.list", &[("limit", "500")], "members").await?;
         let chats = self.pages(c, "users.conversations", &[("types", "public_channel,private_channel,im,mpim"), ("limit", "500"), ("exclude_archived", "true")], "channels").await?;
         let prefs = self.ask(c, "users.prefs.get", &[]).await.unwrap_or_default();
+        // What is kept belongs to one team and one user.
+        self.cache.owner(&format!("{}:{}", text(&who, "team_id"), text(&who, "user_id")));
         let mut s = self.state();
         (s.me, s.team, s.team_id) = (text(&who, "user_id").into(), text(&who, "team").into(), text(&who, "team_id").into());
         s.people = people.iter().map(|p| (text(p, "id").to_string(), person(p))).collect();
@@ -446,12 +469,29 @@ impl Slack {
         true
     }
 
-    async fn know(&self, user: &str) {
-        if user.is_empty() || self.state().people.contains_key(user) {
+    /// The names of these people, when they are not known yet: from the disk, else from Slack, six at a time.
+    async fn know(&self, users: impl IntoIterator<Item = String>) {
+        let mut want: Vec<String> = { let x = self.state(); users.into_iter().filter(|u| !u.is_empty() && !x.people.contains_key(u)).collect() };
+        want.sort();
+        want.dedup();
+        if want.is_empty() {
             return;
         }
-        if let Ok(v) = self.call("users.info", &[("user", user)]).await {
-            self.state().people.insert(user.into(), person(&v["user"]));
+        let kept: Vec<(String, Person)> = self.cache.people(&want).into_iter().filter_map(|(id, v)| Some((id, kept_person(&v)?))).collect();
+        if !kept.is_empty() {
+            let mut x = self.state();
+            for (id, p) in kept {
+                x.people.entry(id).or_insert(p);
+            }
+            want.retain(|u| !x.people.contains_key(u));
+        }
+        let got: Vec<(String, Person)> = futures::stream::iter(want).map(|u| async move {
+            let v = self.call("users.info", &[("user", u.as_str())]).await.ok()?;
+            Some((u, person(&v["user"])))
+        }).buffer_unordered(6).filter_map(|x| async move { x }).collect().await;
+        for (id, p) in got {
+            self.cache.person(&id, &json!([p.name, p.real, p.bot, p.gone, p.face, p.text, p.emoji]));
+            self.state().people.insert(id, p);
         }
     }
 
@@ -689,6 +729,12 @@ impl Slack {
     }
 
     pub async fn upload(&self, chat: &str, thread: &str, name: &str, data: Vec<u8>, words: &str) -> Result<()> {
+        let id = self.stage(name, data).await?;
+        self.share(chat, thread, &[(id, name.to_string())], words).await
+    }
+
+    /// Puts a file on Slack without showing it anywhere yet. Gives its id.
+    pub(crate) async fn stage(&self, name: &str, data: Vec<u8>) -> Result<String> {
         let v = self.call("files.getUploadURLExternal", &[("filename", name), ("length", &data.len().to_string())]).await?;
         let url = reqwest::Url::parse(text(&v, "upload_url"))?;
         match self.way() {
@@ -710,7 +756,17 @@ impl Slack {
                 }
             }
         }
-        let (files, words) = (json!([{"id":v["file_id"],"title":name}]).to_string(), self.state().written(words));
+        let id = text(&v, "file_id").to_string();
+        if id.is_empty() {
+            bail!("file chưa tải lên được");
+        }
+        Ok(id)
+    }
+
+    /// Shows staged files, (id, title), together in one message. An error that is `Pressed` means nobody knows whether it went.
+    pub(crate) async fn share(&self, chat: &str, thread: &str, files: &[(String, String)], words: &str) -> Result<()> {
+        let list: Vec<Value> = files.iter().map(|(id, title)| json!({"id":id,"title":title})).collect();
+        let (files, words) = (json!(list).to_string(), self.state().written(words));
         let mut args = vec![("files", files.as_str()), ("channel_id", chat)];
         if !words.trim().is_empty() {
             args.push(("initial_comment", &words));
@@ -744,8 +800,32 @@ impl Slack {
         slack || matches!(self.way(), Way::Direct(c) if url.starts_with(&c.url))
     }
 
-    /// Only Slack's own places are asked, since the address came with a message. At most `most` bytes, never over LOAD.
+    /// From the disk when it is kept there, else from Slack, once for all who ask at the same time, and then kept.
+    /// Only Slack's own files and its public pictures are kept.
     async fn file_of(&self, url: &str, most: usize) -> Result<(String, Vec<u8>)> {
+        let keep = self.cache.ready() && (self.holds(url) || reqwest::Url::parse(url).is_ok_and(|u| public_picture(&u)));
+        if !keep {
+            return self.file_raw(url, most).await;
+        }
+        let team = self.state().team_id.clone();
+        let name = crate::slack_cache::name(&team, url);
+        if let Some(got) = self.cache.file_get(&name).await.filter(|x| x.1.len() <= most) {
+            return Ok(got);
+        }
+        let key = name.clone();
+        let (kind, data) = self.cache.once(&format!("{name}:{most}"), move || async move {
+            let (kind, data) = self.file_raw(url, most).await?;
+            self.cache.file_put(&key, &kind, &data).await;
+            Ok((kind, data))
+        }).await?;
+        if data.len() > most {
+            bail!(too_big(most));
+        }
+        Ok((kind, Arc::try_unwrap(data).unwrap_or_else(|d| (*d).clone())))
+    }
+
+    /// Only Slack's own places are asked, since the address came with a message. At most `most` bytes, never over LOAD.
+    async fn file_raw(&self, url: &str, most: usize) -> Result<(String, Vec<u8>)> {
         let most = most.min(LOAD);
         let c = match self.way() {
             Way::Direct(c) => Some(c),
@@ -819,6 +899,51 @@ impl Person {
     fn is(&self, name: &str) -> bool {
         self.name == name || self.real == name
     }
+}
+
+/// A person as the cache keeps one: name, full name, bot, gone, picture, status.
+fn kept_person(v: &Value) -> Option<Person> {
+    let a = v.as_array()?;
+    let s = |i: usize| a.get(i).and_then(Value::as_str).unwrap_or("").to_string();
+    let b = |i: usize| a.get(i).and_then(Value::as_bool).unwrap_or(false);
+    (!s(0).is_empty()).then(|| Person { name: s(0), real: s(1), bot: b(2), gone: b(3), face: s(4), text: s(5), emoji: s(6) })
+}
+
+/// Whether Slack has not prepared this file yet: it says to ask again, or it is a picture without any small one.
+pub(crate) fn waits(f: &Value) -> bool {
+    text(f, "file_access") == "check_file_info"
+        || text(f, "mimetype").starts_with("image/") && text(f, "mode") != "tombstone" && ["thumb_64", "thumb_80", "thumb_160", "thumb_360", "thumb_480", "thumb_720"].iter().all(|k| text(f, k).is_empty())
+}
+
+/// What a page needs of a file: its id, the size of its picture before it is there, and whether it is still coming.
+fn slim_file(f: &Value) -> Value {
+    let kind = text(f, "mimetype");
+    let pick = ["thumb_720", "thumb_480", "thumb_360"].into_iter().find(|k| !text(f, k).is_empty());
+    let dims = |k: &str| (f[format!("{k}_w").as_str()].as_i64(), f[format!("{k}_h").as_str()].as_i64());
+    let (w, h) = pick.map(dims).filter(|d| d.0.is_some() && d.1.is_some()).unwrap_or_else(|| dims("original"));
+    let mut v = json!({"id":text(f, "id"),"name":if text(f, "name").is_empty() { text(f, "title") } else { text(f, "name") },"type":kind,"size":f["size"],"url":text(f, "url_private"),
+        "thumb":pick.map_or("", |k| text(f, k)),"ext":text(f, "filetype"),"pretty":text(f, "pretty_type")});
+    if let (Some(w), Some(h)) = (w, h) && w > 0 && h > 0 {
+        (v["w"], v["h"]) = (json!(w), json!(h));
+    }
+    if waits(f) {
+        v["wait"] = json!(true);
+    }
+    if text(f, "thumb_pdf").starts_with("https://") || text(f, "thumb_pdf").starts_with("http://") {
+        (v["pdf"], v["pw"], v["ph"]) = (json!(text(f, "thumb_pdf")), f["thumb_pdf_w"].clone(), f["thumb_pdf_h"].clone());
+    }
+    if kind.starts_with("video/") || kind.starts_with("audio/") || text(f, "subtype") == "slack_audio" {
+        let play = [text(f, if kind.starts_with("video/") { "mp4" } else { "aac" }), text(f, "url_private")].into_iter().find(|x| !x.is_empty()).unwrap_or("");
+        (v["media"], v["poster"], v["dur"]) = (json!(play), json!(text(f, "thumb_video")), f["duration_ms"].clone());
+        if let (Some(w), Some(h)) = (f["thumb_video_w"].as_i64(), f["thumb_video_h"].as_i64()) {
+            (v["w"], v["h"]) = (json!(w), json!(h));
+        }
+    }
+    // Only the plain words; the coloured one is HTML.
+    if let Some(p) = f["preview"].as_str().filter(|p| !p.trim().is_empty()) {
+        v["lines"] = json!(p.lines().take(8).collect::<Vec<_>>().join("\n").chars().take(800).collect::<String>());
+    }
+    v
 }
 
 /// Chats the owner silenced. Slack keeps them in one of two places.
@@ -1024,10 +1149,7 @@ impl State {
             v["edited"] = json!(true);
         }
         let list = |k: &str| m[k].as_array().cloned().unwrap_or_default();
-        let files: Vec<Value> = list("files").iter().filter(|f| text(f, "mode") != "tombstone").map(|f| {
-            let small = ["thumb_720", "thumb_480", "thumb_360"].iter().map(|k| text(f, k)).find(|x| !x.is_empty()).unwrap_or("");
-            json!({"name":if text(f, "name").is_empty() { text(f, "title") } else { text(f, "name") },"type":text(f, "mimetype"),"size":f["size"],"url":text(f, "url_private"),"thumb":small})
-        }).collect();
+        let files: Vec<Value> = list("files").iter().filter(|f| text(f, "mode") != "tombstone").map(slim_file).collect();
         if !files.is_empty() {
             v["files"] = json!(files);
         }
@@ -1086,7 +1208,7 @@ impl State {
                 out.push(json!({"t":"fields","items":fields}));
             }
             if text(&a, "image_url").starts_with("https://") {
-                out.push(json!({"t":"image","url":text(&a, "image_url"),"alt":text(&a, "fallback").chars().take(200).collect::<String>()}));
+                out.push(json!({"t":"image","url":text(&a, "image_url"),"alt":text(&a, "fallback").chars().take(200).collect::<String>(),"w":a["image_width"],"h":a["image_height"]}));
             }
             for b in list(&a["actions"]) {
                 self.block(&json!({"type":"button","text":{"text":text(&b, "text")},"url":b["url"]}), &mut out);
@@ -1116,7 +1238,7 @@ impl State {
             "image" => {
                 let url = [text(b, "image_url"), text(&b["slack_file"], "url")].into_iter().find(|x| x.starts_with("https://")).unwrap_or("");
                 if !url.is_empty() {
-                    out.push(json!({"t":"image","url":url,"alt":text(b, "alt_text").chars().take(200).collect::<String>(),"title":words(&b["title"])}));
+                    out.push(json!({"t":"image","url":url,"alt":text(b, "alt_text").chars().take(200).collect::<String>(),"title":words(&b["title"]),"w":b["image_width"],"h":b["image_height"]}));
                 }
             }
             "divider" => out.push(json!({"t":"divider"})),
@@ -1262,7 +1384,7 @@ impl State {
                 "bot":bot,"gone":p.is_some_and(|p| p.gone),"section":self.section(id, c, bot),"star":self.stars.contains(id),"members":c.members})
         }).collect();
         let me = self.people.get(&self.me).cloned().unwrap_or_default();
-        json!({"on":self.on,"why":self.why,"me":self.me,"team":self.team,"seq":self.seq,"chats":chats,
+        json!({"on":self.on,"why":self.why,"me":self.me,"team":self.team,"team_id":self.team_id,"seq":self.seq,"chats":chats,
             "people":self.people.iter().map(|(id, p)| json!([id, p.name, p.real, p.bot, p.gone])).collect::<Vec<_>>(),
             "sections":self.sections,"me_status":{"text":me.text,"emoji":me.emoji,"away":self.away,"dnd":self.snoozed && (self.snoozed_until == 0 || self.snoozed_until > now() as i64 / 1000),"dnd_until":self.snoozed_until},"unread_threads":self.threads_unread,"threads_new":self.threads_new,"icon":self.icon.clone().unwrap_or_default()})
     }
@@ -1287,6 +1409,7 @@ impl App {
     /// The life of the connection. Returns when it broke, and is started again.
     pub async fn slack_live(self: &Arc<Self>) -> Result<()> {
         let s = &self.slack;
+        s.cache.open(&self.data);
         loop {
             // Only the tests hold a sign-in here. A sign-in kept by an earlier version is not used any more.
             let known = s.creds.lock().unwrap().clone().filter(|c| c.token != *s.dead.lock().unwrap());
@@ -1449,6 +1572,7 @@ impl App {
             // Somebody else, or another team: nothing of the old one is kept.
             *s.state() = State { seq: now() as i64, ..Default::default() };
             *s.rooms() = Default::default();
+            s.cache.clear();
         }
         let mut events = p.events().await;
         // What came before this point is caught up below, as after any break. What comes from now on is kept.
@@ -1502,7 +1626,14 @@ impl App {
             "message" if !chat.is_empty() => return self.slack_message(&chat, v).await,
             kind @ ("reaction_added" | "reaction_removed") => {
                 let (who, mine) = { let x = s.state(); (x.called(text(v, "user")), v["user"] == x.me.as_str()) };
+                s.cache.react(&chat, text(&v["item"], "ts"), text(v, "reaction"), text(v, "user"), kind == "reaction_added");
                 s.tell(json!({"type":"react","chat":chat,"ts":v["item"]["ts"],"name":v["reaction"],"who":who,"mine":mine,"on":kind == "reaction_added"}));
+            }
+            // A file that Slack has prepared now, or that was shared: its message is shown again with it.
+            "file_change" | "file_shared" => {
+                let id = [text(v, "file_id"), text(&v["file"], "id")].into_iter().find(|x| !x.is_empty()).unwrap_or("").to_string();
+                self.slack_file_news(&id, text(v, "type") == "file_change").await;
+                return Ok(());
             }
             "channel_marked" | "group_marked" | "im_marked" | "mpim_marked" => {
                 if let Some(c) = s.state().chats.get_mut(&chat) {
@@ -1632,23 +1763,24 @@ impl App {
             s.tell(json!({"type":"chats"}));
         }
         if sub == "message_deleted" {
+            s.cache.gone(chat, text(v, "deleted_ts"));
             s.tell(json!({"type":"gone","chat":chat,"ts":v["deleted_ts"]}));
             self.web.ring();
             return Ok(());
         }
         // An edit, or a first message that got a reply: the message itself is inside.
         if v["message"]["ts"].is_string() {
-            let mut m = s.state().slim(&v["message"]);
-            self.slack_sign(chat, &v["message"], &mut m);
-            m["old"] = json!(true);
-            s.tell(json!({"type":"msg","chat":chat,"m":m}));
-            self.web.ring();
+            s.cache.changed(chat, &v["message"]);
+            self.slack_again(chat, &v["message"]);
+            self.slack_files_later(chat, std::slice::from_ref(&v["message"]));
             return Ok(());
         }
         if text(v, "ts").is_empty() || sub == "ephemeral" {
             return Ok(());
         }
-        s.know(text(v, "user")).await;
+        s.know([text(v, "user").to_string()]).await;
+        s.cache.heard(chat, v);
+        self.slack_files_later(chat, std::slice::from_ref(v));
         let (ts, thread) = (text(v, "ts").to_string(), text(v, "thread_ts").to_string());
         let reply = !thread.is_empty() && thread != ts;
         {
@@ -1831,6 +1963,7 @@ impl App {
     pub async fn slack_ask(self: &Arc<Self>, v: &Value) -> Result<Value> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let s = &self.slack;
+        s.cache.open(&self.data);
         let (chat, ts, thread) = (text(v, "chat"), text(v, "ts"), text(v, "thread"));
         let list = |r: &Value| -> Vec<Value> {
             r.as_array().into_iter().flatten().map(|m| {
@@ -1840,17 +1973,7 @@ impl App {
             }).collect()
         };
         match text(v, "what") {
-            "home" => {
-                if s.on() {
-                    s.fresh().await;
-                }
-                let coming = s.pipe.coming();
-                let x = s.state();
-                let mut h = x.home();
-                // Still opening, or reading the chats: not the same as signed out.
-                h["busy"] = json!(!x.on && coming && (x.why.is_empty() || x.why == crate::line::AWAY));
-                return Ok(h);
-            }
+            "home" => return Ok(self.slack_home().await),
             // Names and pictures from iamcal/emoji-data (MIT).
             "emoji" => return Ok(json!({"text":include_str!("../web/emoji.tsv")})),
             // The sign-in lives in Slack's own page inside the app on the computer.
@@ -1860,8 +1983,29 @@ impl App {
                 self.web.ring();
                 return Ok(json!({"ok":true}));
             }
+            "cache_info" => return Ok(json!({"bytes":s.cache.bytes()})),
+            "cache_clear" => {
+                s.cache.clear();
+                return Ok(json!({"ok":true}));
+            }
             #[cfg(test)]
             "take" | "full" if LOOK.load(std::sync::atomic::Ordering::Relaxed) => bail!("đang xem thử, trợ lý tắt"),
+            // What is kept comes at once, also before Slack is there; the page then asks again with "fresh".
+            "chat" | "thread" if v["fresh"] != true && text(v, "before").is_empty() && text(v, "after").is_empty() => {
+                if let Some(x) = self.slack_kept(v) {
+                    return Ok(x);
+                }
+                if !s.on() {
+                    bail!("chưa nối được Slack");
+                }
+            }
+            "file" if !s.on() => {
+                let url = text(v, "url");
+                let team = s.state().team_id.clone();
+                let kept = if s.holds(url) || reqwest::Url::parse(url).is_ok_and(|u| public_picture(&u)) { s.cache.file_get(&crate::slack_cache::name(&team, url)).await } else { None };
+                let Some((kind, data)) = kept else { bail!("chưa nối được Slack") };
+                return Ok(json!({"type":kind,"data":STANDARD.encode(data)}));
+            }
             _ if !s.on() => bail!("chưa nối được Slack"),
             _ => {}
         }
@@ -1872,7 +2016,7 @@ impl App {
                 if [before, after].iter().any(|t| !t.is_empty() && !stamp(t)) {
                     bail!("mốc thời gian của tin không hợp lệ");
                 }
-                let mut args = vec![("channel", chat), ("limit", if after.is_empty() { "60" } else { "50" })];
+                let mut args = vec![("channel", chat), ("limit", if !after.is_empty() { "50" } else if before.is_empty() { "60" } else { "100" })];
                 if !before.is_empty() {
                     args.push(("latest", before));
                 }
@@ -1880,10 +2024,17 @@ impl App {
                     args.push(("oldest", after));
                 }
                 let mut r = s.call("conversations.history", &args).await?;
-                for u in r["messages"].as_array().into_iter().flatten().filter_map(|m| m["user"].as_str()).collect::<HashSet<_>>() {
-                    s.know(u).await;
+                s.know(r["messages"].as_array().into_iter().flatten().filter_map(|m| m["user"].as_str()).map(String::from).collect::<Vec<_>>()).await;
+                let raw = r["messages"].take();
+                let page = raw.as_array().map_or(&[][..], Vec::as_slice);
+                // The newest part is always kept; an older one only when it goes on right from what is kept.
+                if before.is_empty() && after.is_empty() {
+                    s.cache.seen(chat, page, r["has_more"] == true);
+                } else if !before.is_empty() && s.cache.oldest(chat).as_deref() == Some(before) {
+                    s.cache.put(chat, "", page);
                 }
-                let mut all = list(&r["messages"].take());
+                self.slack_files_later(chat, page);
+                let mut all = list(&raw);
                 // Slack gives the newest first. Oldest first, whatever it gave.
                 all.sort_by(|a, b| {
                     let (x, y) = (text(a, "ts"), text(b, "ts"));
@@ -1897,9 +2048,11 @@ impl App {
             }
             "thread" => {
                 let r = s.pages(&s.way(), "conversations.replies", &[("channel", chat), ("ts", ts), ("limit", "200")], "messages").await?;
-                for u in r.iter().filter_map(|m| m["user"].as_str()).collect::<HashSet<_>>() {
-                    s.know(u).await;
+                s.know(r.iter().filter_map(|m| m["user"].as_str()).map(String::from).collect::<Vec<_>>()).await;
+                if stamp(ts) {
+                    s.cache.thread_put(chat, ts, &r);
                 }
+                self.slack_files_later(chat, &r);
                 json!({"items":list(&json!(r))})
             }
             "threads" => {
@@ -1947,7 +2100,8 @@ impl App {
                 let to = Place { chat: chat.into(), user: String::new(), thread: thread.into() };
                 let also = v["also"] == true && !to.thread.is_empty();
                 let words = s.state().said(text(v, "text"), v["mention_all"] == true);
-                let mark = crate::sessions::new_id();
+                // The page's own id goes along as Slack's, so that the page knows its message when Slack tells of it.
+                let mark = if uuid(id) { id.to_lowercase() } else { crate::sessions::new_id() };
                 self.db().sign(&mark, "me")?;
                 match s.post(&to.chat, &to.thread, &words, &mark, also).await {
                     Ok(ts) => {
@@ -1958,18 +2112,45 @@ impl App {
                         }
                         // The owner's own words. Marked as sent from here, so they are written down now.
                         if let Err(e) = self.slack_own(chat, &m).await { note(format!("đã gửi Slack nhưng chưa ghi lại được: {}", brief(&e))); }
+                        m["client_msg_id"] = json!(mark);
                         let mut one = s.state().slim(&m);
                         one["by"] = json!("me");
                         json!({"m":one})
                     }
-                    Err(e) => json!({"no":if e.is::<Pressed>() { "mất nối giữa chừng, tin CÓ THỂ đã gửi rồi, bạn xem lại trước khi gửi lần nữa".to_string() } else { e.to_string() }}),
+                    Err(e) if e.is::<Pressed>() => json!({"no":"mất nối giữa chừng, tin CÓ THỂ đã gửi rồi, bạn xem lại trước khi gửi lần nữa","maybe":true}),
+                    Err(e) => {
+                        // It surely did not go: the same id may try again.
+                        let _ = self.db().unsee("slack-post", id);
+                        json!({"no":e.to_string()})
+                    }
                 }
             }
+            // Several files as one message, as Slack does: each staged on its own, two at a time, then shared together.
+            // A file staged before with "stage" comes by its id.
             "upload" => {
+                let id = text(v, "id");
+                if !id.is_empty() && (id.len() < 16 || id.len() > 100 || !self.db().first_seen("slack-post", id)?) {
+                    bail!("tin này đã được nhận rồi, bạn xem trong Slack");
+                }
+                let got = self.slack_upload(chat, thread, v).await;
+                match got {
+                    // Their ids, so that the page knows its message when Slack tells of it.
+                    Ok(ids) => json!({"ok":true,"ids":ids}),
+                    Err(e) if e.is::<Pressed>() => json!({"no":"mất nối giữa chừng, file CÓ THỂ đã gửi rồi, bạn xem lại trước khi gửi lần nữa","maybe":true}),
+                    Err(e) => {
+                        if !id.is_empty() { let _ = self.db().unsee("slack-post", id); }
+                        json!({"no":e.to_string()})
+                    }
+                }
+            }
+            "stage" => {
                 let data = STANDARD.decode(text(v, "data")).context("file hỏng")?;
-                let name: String = text(v, "name").rsplit(['/', '\\']).next().unwrap_or("file").chars().take(150).collect();
-                s.upload(chat, thread, &name, data, text(v, "text")).await?;
-                json!({"ok":true})
+                if data.len() > FILE {
+                    bail!(too_big(FILE));
+                }
+                let id = s.stage(&clean_name(text(v, "name")), data).await?;
+                s.state().staged.insert(id.clone(), Instant::now());
+                json!({"id":id})
             }
             // Everything that comes from this chat is the assistant's, from beginning to end.
             "full" => {
@@ -2045,5 +2226,223 @@ impl Slack {
         // The address holds the token, so nothing of this error is passed on.
         let (ws, _) = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(r)).await.map_err(|_| anyhow!("Slack không trả lời"))?.map_err(|_| anyhow!("Slack không cho nối"))?;
         Ok(ws)
+    }
+}
+
+// ---- files that come later, the cache, and several files in one message ----
+
+/// Where Slack says a file was shared: chat, message, thread.
+fn shares(f: &Value) -> Vec<(String, String, String)> {
+    let mut out = vec![];
+    for kind in ["public", "private"] {
+        for (chat, list) in f["shares"][kind].as_object().into_iter().flatten() {
+            for x in list.as_array().into_iter().flatten() {
+                out.push((chat.clone(), text(x, "ts").to_string(), text(x, "thread_ts").to_string()));
+            }
+        }
+    }
+    out.retain(|x| stamp(&x.1));
+    out
+}
+
+impl App {
+    /// A message that is there already, shown again as it is now, like an edit.
+    fn slack_again(&self, chat: &str, raw: &Value) {
+        let mut m = self.slack.state().slim(raw);
+        self.slack_sign(chat, raw, &mut m);
+        m["old"] = json!(true);
+        self.slack.tell(json!({"type":"msg","chat":chat,"m":m}));
+        self.web.ring();
+    }
+
+    /// Files that Slack had not prepared when it told of their message are asked for once more, a few times, each once.
+    pub(crate) fn slack_files_later(self: &Arc<Self>, chat: &str, list: &[Value]) {
+        for m in list.iter().take(60) {
+            let ids: Vec<String> = m["files"].as_array().into_iter().flatten().filter(|f| waits(f)).map(|f| text(f, "id").to_string()).filter(|id| !id.is_empty()).collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let ids: Vec<String> = {
+                let mut x = self.slack.state();
+                if x.waiting.len() > 5000 {
+                    x.waiting.clear();
+                }
+                ids.into_iter().filter(|id| x.waiting.insert(id.clone())).collect()
+            };
+            if ids.is_empty() {
+                continue;
+            }
+            let (app, chat, ts, first) = (self.clone(), chat.to_string(), text(m, "ts").to_string(), m.clone());
+            tokio::spawn(async move { app.slack_files_wait(&chat, &ts, first, ids).await });
+        }
+    }
+
+    /// After 1, 2, 4, 8 and 15 seconds, until Slack has them. A message that changed is shown again.
+    async fn slack_files_wait(&self, chat: &str, ts: &str, first: Value, mut ids: Vec<String>) {
+        let s = &self.slack;
+        for secs in [1, 2, 4, 8, 15] {
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+            let mut got = vec![];
+            for id in &ids {
+                if let Ok(r) = s.call("files.info", &[("file", id.as_str())]).await && r["file"]["id"] == id.as_str() {
+                    got.push(r["file"].clone());
+                }
+            }
+            if got.is_empty() {
+                continue;
+            }
+            let mut m = s.cache.find(chat, ts).unwrap_or_else(|| first.clone());
+            let before = s.state().slim(&m)["files"].clone();
+            for f in &got {
+                if let Some(one) = m["files"].as_array_mut().and_then(|l| l.iter_mut().find(|x| x["id"] == f["id"])) {
+                    *one = f.clone();
+                }
+            }
+            if s.state().slim(&m)["files"] != before {
+                s.cache.changed(chat, &m);
+                self.slack_again(chat, &m);
+            }
+            ids.retain(|id| !got.iter().any(|f| f["id"] == id.as_str() && !waits(f)));
+            if ids.is_empty() {
+                break;
+            }
+        }
+    }
+
+    /// Slack says a file changed or was shared. The kept messages that carry it are shown again with it; for a change,
+    /// also the places where it was shared, read from Slack.
+    async fn slack_file_news(self: &Arc<Self>, id: &str, look: bool) {
+        let s = &self.slack;
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return;
+        }
+        let Ok(r) = s.call("files.info", &[("file", id)]).await else { return };
+        let f = &r["file"];
+        if f["id"] != id {
+            return;
+        }
+        let mut hits = s.cache.file(f);
+        if hits.is_empty() && look {
+            for (chat, ts, thread) in shares(f).into_iter().take(3) {
+                let Ok(mut m) = s.message(&chat, &ts, &thread).await else { continue };
+                if let Some(one) = m["files"].as_array_mut().and_then(|l| l.iter_mut().find(|x| x["id"] == id)) {
+                    *one = f.clone();
+                }
+                hits.push((chat, m));
+            }
+        }
+        for (chat, m) in hits {
+            self.slack_again(&chat, &m);
+        }
+    }
+
+    /// A chat or thread as it was kept, for the page to show while it asks Slack again.
+    fn slack_kept(&self, v: &Value) -> Option<Value> {
+        let s = &self.slack;
+        let (chat, ts) = (text(v, "chat"), text(v, "ts"));
+        let list = |raw: &[Value]| -> Vec<Value> {
+            raw.iter().map(|m| {
+                let mut one = s.state().slim(m);
+                self.slack_sign(chat, m, &mut one);
+                one
+            }).collect()
+        };
+        if text(v, "what") == "thread" {
+            let raw = s.cache.thread(chat, ts)?;
+            return Some(json!({"items":list(&raw),"cached":true}));
+        }
+        let (raw, more) = s.cache.chat(chat)?;
+        let names = self.db().chat_of(chat).ok().flatten();
+        Some(json!({"items":list(&raw),"more":more,"cached":true,"names":names}))
+    }
+
+    /// The side bar. Kept on the disk while Slack is there; given from there while it is still coming, marked "cached".
+    async fn slack_home(&self) -> Value {
+        let s = &self.slack;
+        if s.on() {
+            s.fresh().await;
+        }
+        let coming = s.pipe.coming();
+        let (mut h, on, due, seq, busy) = {
+            let x = s.state();
+            // Still opening, or reading the chats: not the same as signed out.
+            let busy = !x.on && coming && (x.why.is_empty() || x.why == crate::line::AWAY);
+            (x.home(), x.on, x.home_kept.is_none_or(|t| t.elapsed() > Duration::from_secs(60)), x.seq, busy)
+        };
+        h["busy"] = json!(busy);
+        if on {
+            if due {
+                s.state().home_kept = Some(Instant::now());
+                s.cache.set_home(&h);
+            }
+            return h;
+        }
+        let Some(mut old) = s.cache.home().filter(|_| busy) else { return h };
+        {
+            // Names for the kept messages until Slack gives them.
+            let mut x = s.state();
+            if x.people.is_empty() {
+                for p in old["people"].as_array().into_iter().flatten() {
+                    let at = |i: usize| p[i].as_str().unwrap_or("").to_string();
+                    if !at(0).is_empty() {
+                        x.people.insert(at(0), Person { name: at(1), real: at(2), bot: p[3] == true, gone: p[4] == true, ..Default::default() });
+                    }
+                }
+            }
+            if x.me.is_empty() {
+                (x.me, x.team_id) = (text(&old, "me").into(), text(&old, "team_id").into());
+            }
+        }
+        for (k, x) in [("on", json!(true)), ("busy", json!(true)), ("cached", json!(true)), ("seq", json!(seq)), ("why", json!(""))] {
+            old[k] = x;
+        }
+        old
+    }
+
+    /// One message with one or more files.
+    async fn slack_upload(&self, chat: &str, thread: &str, v: &Value) -> Result<Vec<String>> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        enum Part {
+            Data(String, Vec<u8>),
+            Staged(String, String),
+        }
+        let s = &self.slack;
+        let mut parts = vec![];
+        match v["files"].as_array() {
+            Some(list) => {
+                if list.is_empty() || list.len() > 10 {
+                    bail!("mỗi lần gửi từ 1 tới 10 file");
+                }
+                for f in list {
+                    let (name, id) = (clean_name(text(f, "name")), text(f, "id"));
+                    if id.is_empty() {
+                        let data = STANDARD.decode(text(f, "data")).context("file hỏng")?;
+                        if data.len() > FILE {
+                            bail!(too_big(FILE));
+                        }
+                        parts.push(Part::Data(name, data));
+                        continue;
+                    }
+                    let known = s.state().staged.remove(id).is_some_and(|t| t.elapsed() < Duration::from_secs(3600));
+                    if !known {
+                        bail!("file này chưa tải lên xong, bạn gửi lại nhé");
+                    }
+                    parts.push(Part::Staged(id.to_string(), name));
+                }
+            }
+            None => {
+                let data = STANDARD.decode(text(v, "data")).context("file hỏng")?;
+                parts.push(Part::Data(clean_name(text(v, "name")), data));
+            }
+        }
+        let staged: Vec<Result<(String, String)>> = futures::stream::iter(parts).map(|p| async move {
+            match p {
+                Part::Staged(id, name) => Ok((id, name)),
+                Part::Data(name, data) => s.stage(&name, data).await.map(|id| (id, name)),
+            }
+        }).buffered(2).collect().await;
+        let files = staged.into_iter().collect::<Result<Vec<_>>>()?;
+        s.share(chat, thread, &files, text(v, "text")).await?;
+        Ok(files.into_iter().map(|f| f.0).collect())
     }
 }

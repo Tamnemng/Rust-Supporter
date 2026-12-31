@@ -172,8 +172,10 @@
 
   // ---- screens ----
   const TABS = [['slack', 'Slack'], ['tasks', 'Việc'], ['code', 'Code'], ['claude', 'Claude'], ['plan', 'Lịch'], ['team', 'Đội'], ['rights', 'Quyền'], ['mind', 'Trí nhớ']];
-  // An older assistant has no rights to show. Closed, there is only Slack.
-  const tabs = () => TABS.filter(([k]) => k === 'slack' || (on() && (k !== 'rights' || S.rights)));
+  // An older assistant has no rights to show. Closed, there is only Slack. The page "Code" is off unless the owner
+  // switched it on in the settings (look.js), on this computer.
+  const codeOn = () => localStorage.getItem('dd-code') === '1';
+  const tabs = () => TABS.filter(([k]) => k === 'slack' || (on() && (k !== 'rights' || S.rights) && (k !== 'code' || codeOn())));
   const allowed = (tab) => tabs().some(([k]) => k === tab);
   const needs = () => on() ? S.tasks.filter((t) => waits(t) && t.kind !== 'fyi').sort((a, b) => (b.priority ?? 1) - (a.priority ?? 1)) : [];
   const unread = (c) => c.how === 'in' && c.mid > (seen[c.chat] ?? 0);
@@ -950,13 +952,34 @@
     go: (tab, at) => open(tab, at),
     halt, lastStep, on, tell, dialog, field, rich, composer, choose, draw: (f) => draw(f), slack: () => sl, part: (k) => addons[k], day, ago, clock,
     talk, where: () => ({ tab: ui.tab, at: ui.at[ui.tab] }),
-    /** Opens a file of a repository in the page "Code", by the name that page knows the repository by. */
+    /** Opens a file of a repository in the page "Code", by the name that page knows the repository by. Nothing while that page is off. */
     openCode: (repo, path) => {
+      if (!codeOn()) return;
       open('code', null);
       const f = codeFrame, go = () => f?.contentWindow?.postMessage({ rsp: 'open', repo, path }, location.origin);
       if (f?.dataset.loaded) go(); else f?.addEventListener('load', go, { once: true });
     },
+    codeOn,
+    /** Whether VS Code can open a file here: only the page on this computer asks, and the computer says once. */
+    vscode: () => {
+      if (!here) return false;
+      if (vsc.known == null && !vsc.asking) {
+        vsc.asking = true;
+        call('ask', { what: 'open_with' }).then((v) => { vsc.known = !!v?.vscode; }, () => { vsc.known = false; }).finally(() => { vsc.asking = false; draw(); });
+      }
+      return !!vsc.known;
+    },
+    /** Opens a file of a repository the assistant knows in VS Code on this computer. */
+    openFile: async (repo, path, line) => {
+      try {
+        const v = await call('ask', { what: 'open_file', repo, path, line: line || 1 });
+        if (v?.no) toast(v.no);
+      } catch (e) { toast(e.message || 'Chưa mở được file.'); }
+    },
   };
+  const vsc = { known: null, asking: false };
+  // Switched in another tab of this browser: the rail and the pages follow.
+  addEventListener('storage', (e) => { if (e.key === 'dd-code') draw(true); });
   /** The bubble is made the first time the assistant is open, so nothing of it is there before. */
   function startBubble() {
     if (bv || extra || !on() || typeof window.bubbleView !== 'function') return;
@@ -1144,6 +1167,8 @@
       el('button.btn.go', { type: 'button', onclick: () => claudeKit.signin() }, 'Kết nối lại'), claudeKit.say ? el('span.dim', null, claudeKit.say) : null));
     if (newsBanner && newsBanner.parentNode !== notes) notes.append(newsBanner);
     const mode = ui.tab === 'slack' && sl.K.on ? 'slack' : ui.tab === 'code' ? 'code' : 'aide';
+    // Switched off: the page and all it loaded go away at once.
+    if (codeFrame && !codeOn()) { codeFrame.remove(); codeFrame = null; }
     if (shell.dataset.mode !== mode) {
       for (const c of [...shell.children]) if (c !== sl.top && c !== sl.rail && c !== notes && c !== codeFrame) c.remove();
       shell.dataset.mode = mode; stamp = '';

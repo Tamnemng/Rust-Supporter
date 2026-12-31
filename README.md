@@ -34,6 +34,8 @@
 
 ### Code
 
+The Code page is hidden at first. Turn it on under *Cài đặt > Giao diện > Trang Code*.
+
 Files, search, changes side by side, commits, branches, history and who wrote each line.
 
 <img src="docs/images/rsp-code.png" width="880" alt="A changed file compared side by side">

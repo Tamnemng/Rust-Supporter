@@ -228,10 +228,15 @@ slackView.side = (z) => {
     fresh.hidden = !s.update || !!x.news?.(); fresh.title = s.update || '';
     const word = s.lost ? 'Mất nối với máy tính' : !s.ready ? 'Đang nối với máy tính…' : 'Đang nối' + (s.version ? ' · ' + s.version : '');
     state.title = word; state.setAttribute('aria-label', word); state.firstChild.className = 'dot' + (s.lost ? ' off' : '');
-    ws.replaceChildren(K.icon ? el('img', { src: K.icon, alt: '' }) : el('span', null, (K.team || 'S')[0].toUpperCase()));
-    ws.title = K.team || 'Slack'; ws.setAttribute('aria-label', 'Workspace ' + (K.team || ''));
+    const wsig = K.icon + '|' + K.team;
+    if (ws.dataset.sig !== wsig) {
+      ws.dataset.sig = wsig;
+      ws.replaceChildren(K.icon ? el('img', { src: K.icon, alt: '' }) : el('span', null, (K.team || 'S')[0].toUpperCase()));
+      ws.title = K.team || 'Slack'; ws.setAttribute('aria-label', 'Workspace ' + (K.team || ''));
+    }
     const p = K.people.get(K.me), pr = K.pres[K.me];
-    me.replaceChildren(K.me ? z.face(K.me, p?.name || '') : el('span.face', null, '?'), el('i.pd' + (K.status.away ? '' : '.on') + (K.status.dnd ? '.dnd' : '')));
+    const msig = [K.me, p?.name, K.status.away, K.status.dnd].join('|');
+    if (me.dataset.sig !== msig) { me.dataset.sig = msig; me.replaceChildren(K.me ? z.face(K.me, p?.name || '') : el('span.face', null, '?'), el('i.pd' + (K.status.away ? '' : '.on') + (K.status.dnd ? '.dnd' : ''))); }
     me.setAttribute('aria-label', 'Bạn: ' + (p?.name || '') + (K.status.away ? ', đang vắng' : ', đang hoạt động') + (K.status.dnd ? ', tạm dừng thông báo' : '') + (K.status.text || pr?.text ? ', ' + (K.status.text || pr.text) : ''));
     const lk = looks(), moonWord = lk ? 'Đổi giao diện' : 'Tạm dừng thông báo';
     moon.title = moonWord; moon.setAttribute('aria-label', moonWord);
@@ -284,12 +289,19 @@ slackView.bar = (z) => {
   function suggest() {
     const said = box.value.trim(), q = x.plain(said), out = [];
     if (said && mode !== 'jump') out.push({ icon: glyph('search', 16), label: 'Tìm "' + said + '" trong tin nhắn', go: () => z.search(said), keep: true });
-    if (!q) { for (const id of K.recent.slice(0, 8)) { const c = K.chats.get(id); if (c) out.push(chatHit(c)); } }
+    if (!q) {
+      // Ctrl+K: unread first, then what was looked at lately.
+      const un = mode === 'jump' ? [...K.chats.values()].filter((c) => c.name && !c.gone && ((c.unread && !c.muted) || c.n)).sort(z.recent).slice(0, 6).map((c) => c.id) : [];
+      for (const id of [...new Set([...un, ...K.recent])].slice(0, 10)) { const c = K.chats.get(id); if (c) out.push(chatHit(c)); }
+    }
     else if (!/\b(from|in|before|after|on|during|has|is):/.test(said)) {
-      const all = [...K.chats.values()].filter((c) => c.name && !c.gone && z.called(c).some((n) => x.plain(n).includes(q)));
-      all.sort((a, b) => !x.plain(b.name).startsWith(q) - !x.plain(a.name).startsWith(q) || z.recent(a, b));
-      out.push(...all.slice(0, 8).map(chatHit));
-      const dm = new Set(all.filter((c) => c.kind === 'dm').map((c) => c.user));
+      // Letters in their order are enough, without accents: "tmng" finds "Tâm Nguyễn".
+      const loose = (s) => { let i = 0; for (const ch of s) if (ch === q[i]) i++; return i >= q.length; };
+      const score = (c) => { const ns = z.called(c).map((n) => x.plain(n)); return ns.some((n) => n.startsWith(q)) ? 0 : ns.some((n) => n.includes(q)) ? 1 : mode === 'jump' && ns.some(loose) ? 2 : 9; };
+      const all = [...K.chats.values()].filter((c) => c.name && !c.gone).map((c) => [c, score(c)]).filter((e) => e[1] < 9);
+      all.sort((a, b) => a[1] - b[1] || ((b[0].unread && !b[0].muted) - (a[0].unread && !a[0].muted)) || z.recent(a[0], b[0]));
+      out.push(...all.slice(0, 8).map((e) => chatHit(e[0])));
+      const dm = new Set(all.filter((e) => e[0].kind === 'dm').map((e) => e[0].user));
       out.push(...[...K.people.values()].filter((p) => !p.gone && !p.bot && !dm.has(p.id) && p.id !== K.me && x.plain(p.name + ' ' + p.real).includes(q)).slice(0, 5)
         .map((p) => ({ icon: z.face(p.id, p.name), label: p.name, sub: p.real !== p.name ? p.real : '', go: () => z.dmWith(p.id) })));
     }
@@ -379,6 +391,8 @@ slackView.bar = (z) => {
     const label = z.title(c) + (un ? ', chưa đọc' : '') + (men ? `, ${men} nhắc tên` : '') + (c.muted ? ', đã tắt thông báo' : '') + (draft ? ', có bản nháp' : '') + (n ? `, ${n} việc của trợ lý chờ bạn` : '');
     const kids = [el('button.ch' + (un ? '.un' : '') + (men ? '.men' : '') + (c.muted ? '.mu' : ''), { type: 'button', tabIndex: tab, 'aria-label': label, 'aria-current': cur ? 'page' : null, 'data-c': c.id,
       draggable: true, onclick: (e) => e.ctrlKey || e.metaKey ? x.beside(c.id) : x.open('slack', c.id), onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); x.beside(c.id); } },
+      // A moment under the mouse and its messages are fetched, so the click draws them at once.
+      onpointerenter: (e) => { if (e.pointerType === 'mouse') z.warmSoon(c.id); }, onpointerleave: () => z.warmSoon(null),
       oncontextmenu: (e) => { e.preventDefault(); z.chatMenu(c, e); } },
       sign(c, p), el('span.nm', null, c.name), p?.emoji ? el('span.se', null, z.icon(String(p.emoji).replace(/:/g, ''))) : null, draft && !cur ? el('span.dr', null, glyph('compose', 14)) : null,
       n ? el('span.ai', { title: n + ' việc của trợ lý chờ bạn' }, '🤖' + n) : null, men ? el('span.badge.red', null, String(men)) : null),
@@ -401,16 +415,27 @@ slackView.bar = (z) => {
     return s;
   }
   const same = (now, want) => now.length === want.length && want.every((n, i) => now[i] === n);
+  // Slack is still coming: what is shown was kept on this computer. Quiet, and nothing waits for it.
+  const coming = el('p.coming', { role: 'status', hidden: true }, 'Đang nối Slack…');
+  const fixed = {};
+  /** Draws a part again only when what it shows changed. */
+  const once = (k, sig, f) => { if (fixed[k] !== sig) { fixed[k] = sig; f(); } };
   function paintBar() {
-    wsName.replaceChildren(el('span', null, K.team || 'Slack'), glyph('caret', 16));
+    once('ws', K.team, () => wsName.replaceChildren(el('span', null, K.team || 'Slack'), glyph('caret', 16)));
     onlyB.setAttribute('aria-pressed', String(!!K.only));
+    if (coming.hidden === !!K.stale) coming.hidden = !K.stale;
+    if (!coming.isConnected) bar.querySelector('.bhead')?.after(coming);
     const ai = aiIndex(), q = x.plain(K.find || '');
     const groups = q ? [{ id: ':find', name: 'Kết quả', items: [...K.chats.values()].filter((c) => c.name && !c.gone && z.called(c).some((n) => x.plain(n).includes(q))).sort(z.recent).slice(0, 40) }] : sections();
     const nTh = K.threadsN || 0, nDr = z.draftCount();
-    z.fillIn(fixTh, el('span.sg', null, glyph('thread', 16)), el('span.nm', null, 'Threads'), nTh ? el('span.badge.red', null, String(nTh)) : null);
-    fixTh.classList.toggle('un', !!nTh || !!K.threadsNew); fixTh.setAttribute('aria-current', x.ui.at.slack === 'threads' ? 'page' : 'false');
-    z.fillIn(fixDr, el('span.sg', null, glyph('compose', 16)), el('span.nm', null, 'Drafts & đã hẹn giờ'), nDr ? el('span.cnt', null, String(nDr)) : null);
-    fixDr.setAttribute('aria-current', x.ui.at.slack === 'drafts' ? 'page' : 'false');
+    once('th', [nTh, !!K.threadsNew, x.ui.at.slack === 'threads'].join(), () => {
+      z.fillIn(fixTh, el('span.sg', null, glyph('thread', 16)), el('span.nm', null, 'Threads'), nTh ? el('span.badge.red', null, String(nTh)) : null);
+      fixTh.classList.toggle('un', !!nTh || !!K.threadsNew); fixTh.setAttribute('aria-current', x.ui.at.slack === 'threads' ? 'page' : 'false');
+    });
+    once('dr', [nDr, x.ui.at.slack === 'drafts'].join(), () => {
+      z.fillIn(fixDr, el('span.sg', null, glyph('compose', 16)), el('span.nm', null, 'Drafts & đã hẹn giờ'), nDr ? el('span.cnt', null, String(nDr)) : null);
+      fixDr.setAttribute('aria-current', x.ui.at.slack === 'drafts' ? 'page' : 'false');
+    });
     const nodes = q ? [] : [z.atTop('bar-threads') ? fixTh : null, z.atTop('bar-drafts') ? fixDr : null].filter(Boolean), order = [];
     for (const g of groups) {
       const s = sectionOf(g), shut = !q && folded(g);
@@ -419,8 +444,12 @@ slackView.bar = (z) => {
       if (K.only) items = items.filter((c) => (c.unread && !c.muted) || c.n || K.cur === c.id);
       if (shut) items = items.filter((c) => K.cur === c.id || (c.unread && !c.muted));
       if (K.only && !items.length) continue;
-      s.head.replaceChildren(el('span.car' + (shut ? '.shut' : ''), null, glyph('caret', 14)), el('span.nm', null, g.name));
-      s.head.setAttribute('aria-expanded', String(!shut));
+      const hsig = g.name + ':' + shut;
+      if (s.hsig !== hsig) {
+        s.hsig = hsig;
+        s.head.replaceChildren(el('span.car' + (shut ? '.shut' : ''), null, glyph('caret', 14)), el('span.nm', null, g.name));
+        s.head.setAttribute('aria-expanded', String(!shut));
+      }
       const kids = items.map((c) => rowOf(c, ai)), want = [...kids, shut || K.only ? null : s.add].filter(Boolean);
       if (!same([...s.list.children], want)) s.list.replaceChildren(...want);
       order.push(...items.map((c) => c.id));
@@ -484,7 +513,7 @@ slackView.bar = (z) => {
   bar.append(grip('bar', 220, 480, 336, 1, 'Độ rộng thanh bên'));
 
   // ---- keys, as in Slack ----
-  const KEYS = [['Ctrl+K', 'Tới người hoặc kênh'], ['Ctrl+F', 'Tìm tin nhắn'], ['Alt+↑ / Alt+↓', 'Chat trước, chat sau'], ['Alt+Shift+↑ / ↓', 'Chat chưa đọc trước, sau'], ['Esc', 'Đánh dấu đã đọc, hoặc đóng cột bên phải'],
+  const KEYS = [['Ctrl+K', 'Tới người hoặc kênh'], ['Ctrl+F', 'Tìm tin nhắn'], ['Alt+↑ / Alt+↓', 'Chat trước, chat sau'], ['Alt+← / Alt+→', 'Lùi lại, đi tới'], ['Alt+Shift+↑ / ↓', 'Chat chưa đọc trước, sau'], ['Esc', 'Đánh dấu đã đọc, hoặc đóng cột bên phải'],
     ['Ctrl+Shift+M', 'Activity'], ['Ctrl+Shift+T', 'Threads'], ['Ctrl+J', 'Ô soạn: nhắn Slack hoặc dặn trợ lý', 'ai'], ['Ctrl+Shift+J', 'Mở trợ lý', 'ai'], ['↑ trong ô soạn trống', 'Sửa tin vừa gửi'], ['Enter / Shift+Enter', 'Gửi / xuống dòng'], ['Ctrl+B, Ctrl+I, Ctrl+Shift+X', 'Đậm, nghiêng, gạch'], ['Ctrl+/', 'Danh sách phím tắt']];
   function keysHelp() {
     const d = el('dialog', { 'aria-label': 'Phím tắt' }, el('h2', null, 'Phím tắt'), el('dl.keys', null, KEYS.filter((r) => !r[2] || z.on()).map(([k, w]) => [el('dt', null, el('kbd', null, k)), el('dd', null, w)])),
@@ -514,6 +543,11 @@ slackView.bar = (z) => {
       z.aiToggle(K.cur, th);
     }
     else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && K.on) { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey); }
+    // Back and forward through the chats that were open, as in Slack. Not inside a box, where the keys move the text.
+    else if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && x.ui.tab === 'slack' && !e.target.closest?.('input,textarea,select,[contenteditable]')) {
+      e.preventDefault();
+      if (e.key === 'ArrowLeft') history.back(); else history.forward();
+    }
     else if (e.key === 'Escape' && x.ui.tab === 'slack' && K.on) {
       if (K.side) { K.side = null; x.draw(); document.querySelector('.mid .ta')?.focus(); }
       else if (K.chats.has(K.cur)) z.markRead(K.cur);

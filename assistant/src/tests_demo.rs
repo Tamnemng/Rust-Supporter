@@ -163,6 +163,7 @@ impl World {
             "timestamp":ts.split('.').next().unwrap_or("0").parse::<u64>().unwrap_or(0),"permalink":format!("https://khovui.slack.com/files/{user}/{id}/{name}")});
         if picture {
             f["thumb_360"] = json!(format!("{}/f/{name}", self.base));
+            (f["thumb_360_w"], f["thumb_360_h"], f["original_w"], f["original_h"]) = (json!(360), json!(270), json!(1200), json!(900));
         }
         f
     }
@@ -312,6 +313,15 @@ impl World {
         w.reply("CVUI", &lunch, "UVY", 1490, "chốt bún bò 11h45 nha");
         w.say("CVUI", "UNY", 60, "Hôm nay ai đi cơm tấm không :rice:");
         w.say("CPHIEM", "UBAO", 2000, "Hôm qua mọi người có xem bóng đá không");
+        // A long chat with many pictures, only to measure: DEMO_HEAVY=1500 messages.
+        for i in 0..std::env::var("DEMO_HEAVY").ok().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) {
+            let who = ["UQUAN", "UBAO", "UVY", "UNY"][(i / 3 % 4) as usize];
+            let ts = w.say("CPHIEM", who, 6000 - i.min(5900), &format!("Tin số {i}: {}", "chuyện hôm nay ở kho kể ra thì dài lắm ".repeat((i % 7) as usize + 1)));
+            if i % 12 == 0 {
+                let f = w.file(&format!("anh-{i}.png"), who, &ts);
+                w.with("CPHIEM", &ts, "files", json!([f]));
+            }
+        }
         w.say("CPHIEM", "UQUAN", 30, "Mai trời lạnh nha, nhớ mang áo khoác");
 
         // Direct chats
@@ -589,6 +599,19 @@ fn answer(all: &Shared, method: &str, a: &HashMap<String, String>) -> Value {
             json!({"ok":true,"saved_items":items})
         }
         "files.list" => json!({"ok":true,"files":w.files(&chat, ""),"paging":{"page":1,"pages":1}}),
+        "files.info" => {
+            let id = get("file");
+            let found = w.talk.iter().find_map(|(c, list)| list.iter().find_map(|m| m["files"].as_array()?.iter().find(|f| f["id"] == id.as_str()).map(|f| (c.clone(), s(m, "ts"), f.clone()))));
+            match found {
+                Some((c, ts, mut f)) => {
+                    let mut at = serde_json::Map::new();
+                    at.insert(c, json!([{"ts":ts}]));
+                    f["shares"] = json!({"public":at});
+                    json!({"ok":true,"file":f})
+                }
+                None => no("file_not_found"),
+            }
+        }
         "search.files" => json!({"ok":true,"files":{"matches":w.files("", &get("query").to_lowercase()),"paging":{"page":1,"pages":1}}}),
         "search.messages" => {
             let q = get("query");
@@ -657,9 +680,34 @@ fn post(all: &Shared, w: &mut World, chat: &str, thread: &str, text: &str, mark:
         w.with(chat, &ts, "subtype", json!("thread_broadcast"));
     }
     if !files.is_empty() {
-        let list: Vec<Value> = files.iter().map(|f| w.file(f, "UME", &ts)).collect();
+        let mut list: Vec<Value> = files.iter().map(|f| w.file(f, "UME", &ts)).collect();
+        // As Slack does: a picture comes first without its small copy, which follows a moment later.
+        let late: Vec<String> = list.iter_mut().filter(|f| f["thumb_360"].is_string()).map(|f| {
+            for k in ["thumb_360", "thumb_360_w", "thumb_360_h"] {
+                if let Some(o) = f.as_object_mut() {
+                    o.remove(k);
+                }
+            }
+            s(f, "id")
+        }).collect();
         w.with(chat, &ts, "files", json!(list));
         w.with(chat, &ts, "subtype", json!("file_share"));
+        if !late.is_empty() {
+            let (all, chat, ts) = (all.clone(), chat.to_string(), ts.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                let mut w = all.lock().unwrap();
+                let base = w.base.clone();
+                if let Some(m) = w.one(&chat, &ts) {
+                    for f in m["files"].as_array_mut().into_iter().flatten().filter(|f| late.contains(&s(f, "id"))) {
+                        (f["thumb_360"], f["thumb_360_w"], f["thumb_360_h"]) = (json!(format!("{base}/f/{}", s(f, "name"))), json!(360), json!(270));
+                    }
+                }
+                for id in late {
+                    w.tell(json!({"type":"file_change","file_id":id,"file":{"id":id}}));
+                }
+            });
+        }
     }
     if thread.is_empty() || also {
         w.read.insert(chat.into(), ts.clone());

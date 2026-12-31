@@ -1,5 +1,5 @@
 //! The code workbench against real git repositories in a temporary folder.
-use crate::desk::{Known, answer, guarded, secret};
+use crate::desk::{Known, answer, guarded, open_args, secret, vscode_in};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{fs, path::{Path, PathBuf}, process::Command};
@@ -429,4 +429,59 @@ fn stat_tells_size_and_time_so_only_changed_files_are_read_again() {
     fs::write(r.root.join("lon.txt"), "x".repeat(3 * 1024 * 1024)).unwrap();
     assert_eq!(r.ok(json!({"what":"desk_read","path":"lon.txt"}))["big"], true);
     assert_eq!(r.ok(json!({"what":"desk_read","path":"lon.txt","large":true}))["size"], 3 * 1024 * 1024);
+}
+
+
+#[test]
+fn vs_code_opens_only_a_file_inside_a_known_repo_and_only_from_this_computer() {
+    let r = kho();
+    fs::create_dir_all(r.root.join("src")).unwrap();
+    fs::write(r.root.join("src/b.rs"), "fn b() {}\n").unwrap();
+    let ask = |v: Value| open_args(&r.list, &v);
+    let got = ask(json!({"here":true,"repo":"kho","path":"src/b.rs","line":7})).unwrap();
+    assert_eq!(got[0], "-g");
+    assert!(got[1].ends_with(r"kho\src\b.rs:7") && !got[1].starts_with(r"\\?\"), "{got:?}");
+    // The line is a number in reach, also when the page sends none or a silly one.
+    assert!(ask(json!({"here":true,"repo":"kho","path":"a.txt"})).unwrap()[1].ends_with(":1"));
+    assert!(ask(json!({"here":true,"repo":"kho","path":"a.txt","line":0})).unwrap()[1].ends_with(":1"));
+    // Not from the phone, the tunnel or another computer.
+    for v in [json!({"repo":"kho","path":"a.txt"}), json!({"here":false,"repo":"kho","path":"a.txt"}), json!({"here":"true","repo":"kho","path":"a.txt"})] {
+        assert!(ask(v.clone()).unwrap_err().to_string().contains("chính máy tính này"), "{v}");
+    }
+    // A repo it does not know.
+    assert!(ask(json!({"here":true,"repo":"khac","path":"a.txt"})).unwrap_err().to_string().contains("không biết repo"));
+    // Out of the repo, by dots, by a full path, by a link, into .git, or nothing there.
+    let far = r.out.join("f.txt").display().to_string();
+    let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(r.root.join("jx")).arg(&r.out).output().unwrap();
+    assert!(made.status.success());
+    let inner = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(r.root.join("js")).arg(r.root.join("src")).output().unwrap();
+    assert!(inner.status.success());
+    for p in ["..", "../ngoai/f.txt", "..\\ngoai\\f.txt", "src/../../ngoai/f.txt", far.as_str(), "/ngoai/f.txt", "\\\\localhost\\c$\\x", "jx/f.txt", "js/b.rs", ".git/config", "src", "khong-co.txt", "a.txt:1"] {
+        assert!(ask(json!({"here":true,"repo":"kho","path":p})).is_err(), "{p}");
+    }
+    // Only Code.exe itself, never the .cmd beside it.
+    let tmp = tempfile::tempdir().unwrap();
+    let (user, all) = (tmp.path().join("u"), tmp.path().join("p"));
+    fs::create_dir_all(user.join("Microsoft VS Code/bin")).unwrap();
+    fs::write(user.join("Microsoft VS Code/bin/code.cmd"), "@echo off").unwrap();
+    assert_eq!(vscode_in(&[Some(user.clone()), Some(all.clone()), None]), None);
+    fs::create_dir_all(all.join("Microsoft VS Code")).unwrap();
+    fs::write(all.join("Microsoft VS Code/Code.exe"), "").unwrap();
+    assert_eq!(vscode_in(&[Some(user), Some(all.clone())]), Some(all.join("Microsoft VS Code").join("Code.exe")));
+}
+
+#[test]
+fn only_a_browser_on_this_computer_counts_as_here() {
+    use crate::web::asked_here;
+    let h = |pairs: &[(&str, &str)]| {
+        let mut m = hyper::HeaderMap::new();
+        for (k, v) in pairs {
+            m.insert(hyper::header::HeaderName::from_bytes(k.as_bytes()).unwrap(), v.parse().unwrap());
+        }
+        asked_here(&m)
+    };
+    assert!(h(&[("host", "127.0.0.1:47615")]) && h(&[("host", "localhost:47615")]) && h(&[("host", "[::1]:47615")]));
+    // Through the tunnel, from another computer of the owner's, or with nothing said.
+    assert!(!h(&[("host", "abc-def.trycloudflare.com")]) && !h(&[("host", "rsp")]) && !h(&[]));
+    assert!(!h(&[("host", "127.0.0.1:47615"), ("cf-connecting-ip", "1.2.3.4")]) && !h(&[("host", "127.0.0.1"), ("x-forwarded-for", "1.2.3.4")]));
 }

@@ -112,7 +112,7 @@ static PAGE: LazyLock<(String, String)> = LazyLock::new(|| {
         include_str!("../web/slack/data.js"), include_str!("../web/slack/text.js"), include_str!("../web/slack/side.js"), include_str!("../web/slack/talk.js"),
         include_str!("../web/slack/write.js"), include_str!("../web/slack/views.js"), include_str!("../web/slack.js"), include_str!("../web/split.js"), include_str!("../web/huddle.js"), include_str!("../web/look.js"), include_str!("../web/bubble.js"), include_str!("../web/news.js"), include_str!("../web/skills.js"), include_str!("../web/brains.js"), include_str!("../web/suggest.js"), include_str!("../web/jobs.js"), include_str!("../web/work.js"), include_str!("../web/aide.js"), include_str!("../web/devices.js"), include_str!("../web/twins.js"), include_str!("../web/app.js"),
     ].join("\n").replace('\r', "").replace("{{chime}}", &format!("sha256-{}", sum(include_bytes!("../web/vendor/chime.js"))));
-    let rule = format!("default-src 'none'; script-src 'sha256-{}' 'self'; style-src 'sha256-{}'; connect-src 'self' wss://*.chime.aws https://*.chime.aws; worker-src blob:; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", sum(js.as_bytes()), sum(css.as_bytes()));
+    let rule = format!("default-src 'none'; script-src 'sha256-{}' 'self'; style-src 'sha256-{}'; connect-src 'self' wss://*.chime.aws https://*.chime.aws; worker-src blob:; frame-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'", sum(js.as_bytes()), sum(css.as_bytes()));
     (include_str!("../web/index.html").replace("{{css}}", &css).replace("{{js}}", &js), rule)
 });
 
@@ -180,6 +180,7 @@ pub async fn handle(app: Arc<App>, take: &(dyn Fn(Value) + Send + Sync), at: &st
     let nobody = || answer(StatusCode::NOT_FOUND, String::new());
     let Some(key) = app.web.key().filter(|k| same(at, &door(k))) else { return nobody() };
     let what = what.to_string();
+    let here = asked_here(r.headers());
     if r.method() == Method::GET && what.is_empty() {
         return page();
     }
@@ -198,9 +199,16 @@ pub async fn handle(app: Arc<App>, take: &(dyn Fn(Value) + Send + Sync), at: &st
     let Some(body) = body.ok().and_then(Result::ok).and_then(|b| String::from_utf8(b.to_bytes().to_vec()).ok()) else {
         return answer(StatusCode::BAD_REQUEST, String::new());
     };
-    let Ok(v) = key.unlock(&format!("{UP}/{what}"), &body) else { return answer(StatusCode::FORBIDDEN, String::new()) };
+    let Ok(mut v) = key.unlock(&format!("{UP}/{what}"), &body) else { return answer(StatusCode::FORBIDDEN, String::new()) };
     // The assistant may work on another of the owner's computers: its questions go there, Slack's stay here.
     let far = crate::twins::far(&app, &what, &v);
+    // Whether the page is the one on this computer is said here, never by the page; what goes elsewhere is not.
+    if let Some(o) = v.as_object_mut() {
+        o.remove("here");
+        if here && !far {
+            o.insert("here".into(), json!(true));
+        }
+    }
     let got = match what.as_str() {
         "state" => match app.web.polls.try_acquire() {
             Ok(_slot) if far => crate::twins::state(&app, &v).await,
@@ -407,6 +415,9 @@ impl App {
             Some("usage") => Ok(self.usage_json().await),
             // The page "Code". Only the owner's page has the key that opens this.
             Some(w) if w.starts_with("desk_") => self.desk(v).await,
+            // A file of a repository in VS Code, for the page on this computer only.
+            Some("open_with") => Ok(json!({"vscode": v["here"] == true && crate::desk::vscode().is_some()})),
+            Some("open_file") => Ok(self.open_file(v).unwrap_or_else(|e| json!({"no": e.to_string()}))),
             Some(w) if w.starts_with("skill_") => self.skill_ask(w, v).await,
             Some(w) if w.starts_with("ai_") => self.brain_ask(w, v).await,
             Some(w) if w.starts_with("suggest") => self.suggest_ask(w, v).await,
@@ -435,4 +446,13 @@ impl App {
 /// The Slack chat the owner was looking at when these words were written; the page adds it to them.
 pub fn asked_in(words: &str) -> Option<&str> {
     words.rsplit_once("(Tôi đang xem cuộc trò chuyện \"")?.1.split_once("\" trên Slack.)").map(|x| x.0)
+}
+
+/// Whether a request comes from a browser on this computer itself: addressed to 127.0.0.1 or localhost, and with none of
+/// the marks that the tunnel and Cloudflare put on what they bring. Another computer of the owner names "rsp".
+pub fn asked_here(h: &hyper::HeaderMap) -> bool {
+    let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let name = host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host.as_str(), |x| x.0);
+    let passed = h.keys().any(|k| { let k = k.as_str(); k.starts_with("cf-") || k.starts_with("x-forwarded") || k == "forwarded" || k == "cdn-loop" });
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]") && !passed
 }

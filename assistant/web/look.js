@@ -285,10 +285,20 @@
         el('fieldset.pickrepo', null, el('legend', null, 'Ảnh nền cuộc trò chuyện'), el('div.row', null, choose, none, file), picBits,
           el('p.dim', null, 'Ảnh chỉ lưu trên máy này, không gửi đi đâu.')),
         el('fieldset.pickrepo', null, el('legend', null, 'Chữ'), size.row),
+        aiOn ? codeSwitch() : null,
         el('div.row', null, reset));
       drawn.add(sync);
       sync();
       return box;
+    }
+    /** The page "Code" is off unless switched on here; kept on this computer, in the key app.js reads. */
+    function codeSwitch() {
+      const input = el('input', { type: 'checkbox', checked: localStorage.getItem('dd-code') === '1', onchange: () => {
+        if (input.checked) localStorage.setItem('dd-code', '1'); else localStorage.removeItem('dd-code');
+        x.draw?.(true);
+      } });
+      return el('fieldset.pickrepo', null, el('legend', null, 'Trang Code'), el('label.tick', null, input, 'Hiện trang Code (trình sửa code riêng của RSP)'),
+        el('p.dim', null, 'Tắt thì không có nút Code và trang đó không tải gì. File trong việc vẫn mở được bằng VS Code trên máy này.'));
     }
     return { panel, start };
   }

@@ -140,7 +140,7 @@ slackView.write = (z) => {
       att.hidden = !files.length;
       att.replaceChildren(...files.map((f, i) => {
         const shot = el('span.ap');
-        if (f.type?.startsWith('image/')) { const r = new FileReader(); r.onload = () => shot.replaceChildren(el('img', { src: r.result, alt: '' })); r.readAsDataURL(f); } else shot.textContent = (f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase();
+        if (f.type?.startsWith('image/')) shot.replaceChildren(el('img', { src: URL.createObjectURL(f), alt: '', onload: (e) => URL.revokeObjectURL(e.target.src) })); else shot.textContent = (f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase();
         return el('div.af', null, shot, el('span.nm', null, f.name || 'ảnh vừa dán'), el('button.ib', { type: 'button', 'aria-label': 'Bỏ ' + (f.name || 'ảnh'), title: 'Bỏ', onclick: () => { files.splice(i, 1); paintAtt(); } }, '×'));
       }));
     }
@@ -214,7 +214,7 @@ slackView.write = (z) => {
       else if (mod && e.shiftKey && e.key.toLowerCase() === 'x') { e.preventDefault(); wrap('~', '~'); }
       else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); go(); }
       else if (e.key === 'ArrowUp' && !ta.value && !e.altKey) {
-        const mine = (thread ? K.threads[chat + ':' + thread] : K.talks[chat]?.items)?.findLast((m) => m.mine && !m.sub);
+        const mine = (thread ? K.threads[chat + ':' + thread] : K.talks[chat]?.items)?.findLast((m) => m.mine && !m.sub && !m.local);
         if (mine) { e.preventDefault(); z.edit(chat, mine); }
       }
     });
@@ -238,22 +238,16 @@ slackView.write = (z) => {
         if (!await z.tried(() => z.ask({ what: 'command', chat, text, thread: thread || '' }))) back();
         return;
       }
-      if (list.length) {
-        for (const [i, f] of list.entries()) {
-          const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(f); });
-          x.toast('Đang gửi ' + (f.name || 'ảnh'));
-          if (!await z.tried(() => z.ask({ what: 'upload', chat, thread: thread || '', name: f.name || 'anh.png', data, text: i === 0 ? text : '' }, 180000))) { back(); return; }
-        }
-        return x.toast('Đã gửi');
-      }
-      try {
-        const r = await z.ask({ what: 'post', id: crypto.randomUUID(), chat, thread: thread || '', text, also: !!also?.checked });
-        if (thread) { const l = K.threads[chat + ':' + thread]; if (l) z.put(l, r.m); } else if (K.talks[chat] && !K.talks[chat].newer) z.put(K.talks[chat].items, r.m);
-        if (!thread || also?.checked) { const o = K.chats.get(chat); if (o) Object.assign(o, { last: r.m.ts, read: r.m.ts, unread: false, n: 0 }); }
-        if (also) also.checked = false;
-        K.mark[chat] = null;
-        if (!thread && K.talks[chat]?.newer) z.toNewest(chat); else x.draw();
-      } catch (e) { x.toast('Chưa gửi được: ' + (/^(signal|Failed|closed)/.test(e.message) ? 'mất nối, bạn xem tin đã lên chưa rồi hãy gửi lại' : e.message)); back(); }
+      // In the list at once, at its end; Slack's own message takes its place when it comes.
+      // Far up in the past: the newest part first, or what is being sent would be lost with the old one.
+      if (!thread && K.talks[chat]?.newer) await z.toNewest(chat);
+      const sizes = list.length ? await z.sizesOf(list) : [];
+      const m = z.local(chat, thread || '', text, list, !!also?.checked, sizes);
+      if (also) also.checked = false;
+      K.mark[chat] = null;
+      z.toEnd(chat, thread || '');
+      x.draw();
+      z.send(m);
     }
     /** Gives the words of the assistant's box, with the ticked messages, to the assistant. Nothing here reaches Slack. */
     async function aiGo(kind) {

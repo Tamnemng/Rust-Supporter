@@ -46,6 +46,9 @@ mod line;
 #[cfg(test)]
 mod tests_line;
 mod log;
+mod look_slack;
+#[cfg(test)]
+mod tests_look_slack;
 mod outbox;
 mod phone;
 mod remote;
@@ -58,6 +61,9 @@ mod sender;
 mod sessions;
 mod setup;
 mod slack;
+mod slack_cache;
+#[cfg(test)]
+mod tests_slack_cache;
 mod slack_more;
 mod store;
 #[cfg(test)]
